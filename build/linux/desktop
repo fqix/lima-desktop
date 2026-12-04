@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Name=Lima Desktop
+Comment=Desktop client for Lima virtual machines
+# The Exec line includes %u to pass the URL to the application
+Exec=/usr/local/bin/lima-desktop %u
+Terminal=false
+Type=Application
+Icon=lima-desktop
+Categories=Utility;
+StartupWMClass=lima-desktop
+
+ 
