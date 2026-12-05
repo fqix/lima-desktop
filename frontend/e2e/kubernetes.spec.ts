@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { confirmByTyping, createdTemplate, instanceRow, limactlCalls, openPage } from './support'
 
-// 这一组测试围绕同一个集群依次进行：向导创建 → 实例页的归属 → 连接 → 刷新与节点状态 → 删除。
+// 这一组测试围绕同一个集群依次进行：向导创建 → 实例页的归属 → 连接 → 刷新与节点状态 → 停止后不能重命名节点 → 删除。
 test.describe.configure({ mode: 'serial' })
 
 const CLUSTER = 'e2e-k8s'
@@ -111,6 +111,21 @@ test('刷新按钮重新读取状态，并能查看节点状态', async ({ page 
   for (const node of NODES) {
     await expect(output).toContainText(`lima-${node} Ready`)
   }
+})
+
+test('集群的节点不能在实例页重命名', async ({ page }) => {
+  // 运行中的实例本来就不能重命名，所以先把集群停掉，才能看出限制来自"属于集群"。
+  await openPage(page, 'Kubernetes')
+  const card = clusterCard(page)
+  await card.getByRole('button', { name: '停止', exact: true }).click()
+  await expect(card).toContainText('0/3 个节点运行中', { timeout: 30_000 })
+
+  await page.getByRole('button', { name: '实例', exact: true }).click()
+  await instanceRow(page, NODES[1]).getByRole('button', { name: `${NODES[1]} 的更多操作` }).click()
+  // 同一个菜单里的"克隆…"可用，说明实例已经停止而且没有别的操作在进行。
+  await expect(page.getByRole('menuitem', { name: '克隆…' })).toBeEnabled()
+  await expect(page.getByRole('menuitem', { name: '重命名…' })).toBeDisabled()
+  await page.keyboard.press('Escape')
 })
 
 test('删除集群要输入名称确认，虚拟机一并删除', async ({ page }) => {

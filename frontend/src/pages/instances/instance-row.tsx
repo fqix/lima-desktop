@@ -254,7 +254,8 @@ export function InstanceRow({ instance, operation, progress, membership, onActio
                   <CopyIcon />
                   {m.row.clone}
                 </DropdownMenuItem>
-                <DropdownMenuItem disabled={busy || running} onSelect={act('rename')}>
+                {/* 集群按名字记录节点，改名后集群就找不到它了；后端同样会拒绝。 */}
+                <DropdownMenuItem disabled={busy || running || Boolean(membership)} onSelect={act('rename')}>
                   <PencilIcon />
                   {m.row.rename}
                 </DropdownMenuItem>

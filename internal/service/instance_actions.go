@@ -76,6 +76,14 @@ func (s *InstanceService) ValidateTemplate(ctx context.Context, opts lima.Create
 
 // Create 新建实例；start 为 true 时创建完接着启动。
 func (s *InstanceService) Create(ctx context.Context, opts lima.CreateOptions, start bool) error {
+	if err := s.requireUnreserved(opts.Name); err != nil {
+		return err
+	}
+	return s.create(ctx, opts, start)
+}
+
+// create 是不检查"名字是否留给了集群"的 Create，集群服务创建自己的节点时用。
+func (s *InstanceService) create(ctx context.Context, opts lima.CreateOptions, start bool) error {
 	return s.runOperation(ctx, opts.Name, opCreating, startTimeout, func(ctx context.Context) error {
 		if err := s.client.Create(ctx, opts); err != nil {
 			return err
@@ -91,6 +99,9 @@ func (s *InstanceService) Create(ctx context.Context, opts lima.CreateOptions, s
 
 // Clone 把实例 name 复制成 newName。复制期间两个名字都被占用。
 func (s *InstanceService) Clone(ctx context.Context, name, newName string) error {
+	if err := s.requireUnreserved(newName); err != nil {
+		return err
+	}
 	return s.runOperation(ctx, name, opCloning, startTimeout, func(ctx context.Context) error {
 		return s.runOperation(ctx, newName, opCreating, startTimeout, func(ctx context.Context) error {
 			return s.client.Clone(ctx, name, newName)
@@ -98,8 +109,14 @@ func (s *InstanceService) Clone(ctx context.Context, name, newName string) error
 	})
 }
 
-// Rename 重命名实例。
+// Rename 重命名实例。集群按名字记录自己的节点，节点改名后集群就找不到它了，所以集群节点不允许重命名。
 func (s *InstanceService) Rename(ctx context.Context, name, newName string) error {
+	if cluster := s.memberOf(name); cluster != "" {
+		return fmt.Errorf("instance %q is a node of cluster %q and cannot be renamed", name, cluster)
+	}
+	if err := s.requireUnreserved(newName); err != nil {
+		return err
+	}
 	return s.runOperation(ctx, name, opRenaming, opTimeout, func(ctx context.Context) error {
 		return s.client.Rename(ctx, name, newName)
 	})
@@ -248,6 +265,15 @@ func copyArgs(req CopyRequest) (sources []string, target string, err error) {
 		return req.HostPaths, guest, nil
 	}
 	return []string{guest}, req.HostPaths[0], nil
+}
+
+// requireUnreserved 拒绝使用已经登记为某个集群节点的名字，即使对应的虚拟机现在并不存在。
+// 集群按名字认自己的节点，并且会把名下的实例整个删掉，所以这样的名字只能由集群自己来创建。
+func (s *InstanceService) requireUnreserved(name string) error {
+	if cluster := s.memberOf(name); cluster != "" {
+		return fmt.Errorf("the name %q belongs to a node of cluster %q; choose another name", name, cluster)
+	}
+	return nil
 }
 
 // withClient 检查 limactl 可用，并给一次性调用套上超时。

@@ -195,7 +195,7 @@ export function ReadLog(name: string, file: string, offset: number): $Cancellabl
 }
 
 /**
- * Rename 重命名实例。
+ * Rename 重命名实例。集群按名字记录自己的节点，节点改名后集群就找不到它了，所以集群节点不允许重命名。
  */
 export function Rename(name: string, newName: string): $CancellablePromise<void> {
     return $Call.ByID(792286043, name, newName);

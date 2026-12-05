@@ -83,6 +83,9 @@ type InstanceService struct {
 	emit    func(name string, data any)
 	// openTerminal 在系统终端里执行命令；测试里会替换掉。
 	openTerminal func(argv []string) error
+	// memberOf 返回实例所属的 Kubernetes 集群名，不属于任何集群时返回空。
+	// 实例服务本身不知道集群的存在，由 ClusterService 在创建时接上。
+	memberOf func(instance string) string
 
 	cancel    context.CancelFunc
 	wg        sync.WaitGroup
@@ -104,6 +107,7 @@ func NewInstanceService() *InstanceService {
 			application.Get().Event.Emit(name, data)
 		},
 		openTerminal: launchTerminal,
+		memberOf:     func(string) string { return "" },
 		refreshCh:    make(chan struct{}, 1),
 		operations:   map[string]string{},
 		dirs:         map[string]string{},

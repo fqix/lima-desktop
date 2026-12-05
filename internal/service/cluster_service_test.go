@@ -253,6 +253,59 @@ func TestClusterNeverAdoptsExistingInstances(t *testing.T) {
 	}
 }
 
+// 集群按名字记录节点，所以集群的节点不能在实例页被重命名；不属于集群的实例不受影响。
+func TestRenameRejectsClusterNodes(t *testing.T) {
+	c, inst, fake, _ := newTestClusters(t)
+	seedCluster(t, c, Cluster{Name: "dev", ControlPlane: "dev-cp", Workers: []string{"dev-worker-1"}, APIPort: 16443})
+	ctx := context.Background()
+
+	for _, node := range []string{"dev-cp", "dev-worker-1"} {
+		err := inst.Rename(ctx, node, "renamed")
+		if err == nil || !strings.Contains(err.Error(), `cluster "dev"`) {
+			t.Errorf("Rename(%s) = %v, want an error naming the cluster", node, err)
+		}
+	}
+	if calls := lifecycleCalls(fake); len(calls) != 0 {
+		t.Fatalf("limactl was invoked: %q", calls)
+	}
+
+	if err := inst.Rename(ctx, "standalone", "renamed"); err != nil {
+		t.Fatalf("Rename of an unrelated instance: %v", err)
+	}
+	if calls := lifecycleCalls(fake); !reflect.DeepEqual(calls, []string{"rename standalone renamed"}) {
+		t.Errorf("calls = %q", calls)
+	}
+
+	// 集群节点的名字也不能被别的实例占用：dev-worker-2 登记在集群里，但它的虚拟机已经不在了。
+	// 如果让别的实例用上这个名字，集群就会把它当成自己的节点，删除集群时一并删掉。
+	c.update("dev", func(cl *Cluster) { cl.Workers = append(cl.Workers, "dev-worker-2") })
+	before := len(lifecycleCalls(fake))
+	taking := map[string]error{
+		"rename": inst.Rename(ctx, "standalone", "dev-worker-2"),
+		"clone":  inst.Clone(ctx, "standalone", "dev-worker-2"),
+		"create": inst.Create(ctx, lima.CreateOptions{Name: "dev-worker-2", Template: "default"}, false),
+	}
+	for action, err := range taking {
+		if err == nil || !strings.Contains(err.Error(), `cluster "dev"`) {
+			t.Errorf("%s to a cluster node name = %v, want an error naming the cluster", action, err)
+		}
+	}
+	if calls := lifecycleCalls(fake); len(calls) != before {
+		t.Errorf("limactl was invoked: %q", calls[before:])
+	}
+
+	// 只移除集群记录之后，原来的节点就是普通实例了，名字也不再保留。
+	if err := c.Forget("dev"); err != nil {
+		t.Fatal(err)
+	}
+	if err := inst.Rename(ctx, "dev-worker-1", "freed"); err != nil {
+		t.Errorf("Rename after Forget: %v", err)
+	}
+	if err := inst.Rename(ctx, "standalone", "dev-worker-2"); err != nil {
+		t.Errorf("Rename to a released name: %v", err)
+	}
+}
+
 // 步骤的文案在前端的文案表里（k8s.step）。这里保证后端的每个步骤代号在中英文两份表里都有对应的分支，
 // 否则界面上会直接显示代号。
 func TestStepCodesHaveMessages(t *testing.T) {

@@ -159,7 +159,20 @@ type ClusterService struct {
 func NewClusterService(inst *InstanceService) *ClusterService {
 	c := &ClusterService{inst: inst, portFree: localPortFree, clusters: map[string]*Cluster{}}
 	c.taken = c.takenInstance
+	inst.memberOf = c.clusterOf
 	return c
+}
+
+// clusterOf 返回实例所属的集群名；不是任何集群的节点时返回空。
+func (c *ClusterService) clusterOf(instance string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, cluster := range c.clusters {
+		if cluster.ControlPlane == instance || contains(cluster.Workers, instance) {
+			return cluster.Name
+		}
+	}
+	return ""
 }
 
 // ServiceStartup 在应用启动时由 Wails 调用，读入已保存的集群。
@@ -655,7 +668,8 @@ func (c *ClusterService) createNode(ctx context.Context, node lima.K8sNodeOption
 	if err != nil {
 		return err
 	}
-	return c.inst.Create(ctx, opts, true)
+	// 节点的名字已经登记在集群里，要用不检查名字归属的 create。
+	return c.inst.create(ctx, opts, true)
 }
 
 // deleteInstance 强制删除实例；实例已经不存在时视为成功。
