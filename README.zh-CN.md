@@ -49,9 +49,37 @@ Lima Desktop 是 `limactl` 的图形界面：实例的状态一眼可见，创�
 
 ## 安装
 
+### 一键安装
+
+macOS 和 Linux：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/fqix/lima-desktop/main/scripts/install.sh | sh
+```
+
+Windows（PowerShell）：
+
+```powershell
+irm https://raw.githubusercontent.com/fqix/lima-desktop/main/scripts/install.ps1 | iex
+```
+
+脚本会从最新的 Release 下载当前平台的安装包，用 `SHA256SUMS` 核对后安装：
+
+- **macOS**：把应用拷到 `/Applications`。这样安装的应用第一次打开不会被系统拦下。
+- **Linux**：用 `apt-get`、`dnf` / `yum` / `zypper` 或 `pacman` 安装对应的 `.deb`、`.rpm` 或 `.pkg.tar.zst`，会要求 `sudo`。其他发行版则把 AppImage 放到 `~/.local/bin`。
+- **Windows**：静默运行安装程序，系统会请求管理员权限。
+
+再执行一次同样的命令就是升级。要安装指定的版本，设置 `LIMA_DESKTOP_VERSION`：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/fqix/lima-desktop/main/scripts/install.sh | LIMA_DESKTOP_VERSION=v0.1.0 sh
+```
+
+其余选项写在 [`scripts/install.sh`](scripts/install.sh) 和 [`scripts/install.ps1`](scripts/install.ps1) 的开头。如果想先看看脚本再运行，可以先把它下载下来，再执行文件。
+
 ### 下载
 
-各平台的安装包附在 [Releases 页面](https://github.com/fqix/lima-desktop/releases) 的每个版本下：
+也可以自己从 [Releases 页面](https://github.com/fqix/lima-desktop/releases) 取安装包手动安装：
 
 | 平台 | 文件 |
 |---|---|
@@ -156,6 +184,7 @@ wails3 build
 | `frontend/src/i18n/` | 文案表（`zh.tsx` 定义结构，`en.tsx` 必须与它的键一致） |
 | `frontend/e2e/` | 界面端到端测试和它们使用的假 `limactl` |
 | `build/` | Wails 的构建配置、打包文件和应用图标 |
+| `scripts/` | 一键安装脚本 |
 
 ## 测试
 
