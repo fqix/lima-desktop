@@ -5,10 +5,18 @@
 // @ts-ignore: Unused imports
 import type { Events } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import type * as service$0 from "../../../../fqix/lima-desktop/internal/service/models.js";
+
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
-            "time": string;
+            "clusters:changed": service$0.Cluster[] | null;
+            "instance:progress": service$0.Progress;
+            "instances:changed": service$0.Snapshot;
+            "terminal:data": service$0.TerminalData;
+            "terminal:exit": service$0.TerminalExit;
         }
     }
 }

@@ -1,0 +1,132 @@
+import {
+  HardDriveIcon,
+  LanguagesIcon,
+  NetworkIcon,
+  ServerIcon,
+  ShipWheelIcon,
+  StethoscopeIcon,
+  type LucideIcon,
+} from 'lucide-react'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuBadge,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarRail,
+} from '@/components/ui/sidebar'
+import { LANGUAGE_NAMES, setLanguage, useLanguage, useMessages, type Language } from '@/i18n'
+import type { Info } from '@/lib/api'
+
+export type PageId = 'instances' | 'kubernetes' | 'disks' | 'networks' | 'diagnostics'
+
+interface NavItem {
+  id: PageId
+  icon: LucideIcon
+}
+
+// 名称在文案表的 nav 里，按 id 取。
+const WORKSPACE: NavItem[] = [
+  { id: 'instances', icon: ServerIcon },
+  { id: 'kubernetes', icon: ShipWheelIcon },
+  { id: 'disks', icon: HardDriveIcon },
+  { id: 'networks', icon: NetworkIcon },
+]
+
+const SYSTEM: NavItem[] = [{ id: 'diagnostics', icon: StethoscopeIcon }]
+
+interface Props {
+  page: PageId
+  onNavigate: (page: PageId) => void
+  info: Info | null
+  // 实例和集群的总数；还没加载出来时不显示。
+  instanceCount: number | null
+  clusterCount: number | null
+}
+
+export function AppSidebar({ page, onNavigate, info, instanceCount, clusterCount }: Props) {
+  const m = useMessages()
+  const language = useLanguage()
+  const counts: Partial<Record<PageId, number | null>> = { instances: instanceCount, kubernetes: clusterCount }
+
+  const renderItems = (items: NavItem[]) =>
+    items.map((item) => (
+      <SidebarMenuItem key={item.id}>
+        <SidebarMenuButton
+          isActive={page === item.id}
+          tooltip={m.nav[item.id]}
+          onClick={() => onNavigate(item.id)}
+        >
+          <item.icon />
+          <span>{m.nav[item.id]}</span>
+        </SidebarMenuButton>
+        {typeof counts[item.id] === 'number' && <SidebarMenuBadge>{counts[item.id]}</SidebarMenuBadge>}
+      </SidebarMenuItem>
+    ))
+
+  return (
+    <Sidebar collapsible="icon">
+      {/* 顶部留给 macOS 的红绿灯按钮，同时作为窗口的拖动区域。 */}
+      <SidebarHeader className="app-drag h-12 justify-end pb-1">
+        <span className="truncate px-2 text-sm font-semibold group-data-[collapsible=icon]:hidden">
+          Lima Desktop
+        </span>
+      </SidebarHeader>
+      <SidebarContent>
+        <SidebarGroup>
+          <SidebarGroupLabel>{m.nav.resources}</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>{renderItems(WORKSPACE)}</SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+        <SidebarGroup>
+          <SidebarGroupLabel>{m.nav.system}</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>{renderItems(SYSTEM)}</SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      </SidebarContent>
+      <SidebarFooter>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <SidebarMenuButton tooltip={m.language.label}>
+                  <LanguagesIcon />
+                  <span>{m.language.label}</span>
+                </SidebarMenuButton>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent side="top" align="start" className="w-44">
+                <DropdownMenuRadioGroup value={language} onValueChange={(value) => setLanguage(value as Language)}>
+                  <DropdownMenuRadioItem value="system">{m.language.system}</DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem value="zh">{LANGUAGE_NAMES.zh}</DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem value="en">{LANGUAGE_NAMES.en}</DropdownMenuRadioItem>
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </SidebarMenuItem>
+        </SidebarMenu>
+        <p
+          className="truncate px-2 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden"
+          title={info?.binary || undefined}
+        >
+          {info === null ? m.nav.detecting : info.available ? `limactl ${info.version}` : m.nav.unavailable}
+        </p>
+      </SidebarFooter>
+      <SidebarRail />
+    </Sidebar>
+  )
+}

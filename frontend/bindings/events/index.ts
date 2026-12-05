@@ -9,7 +9,27 @@ import type {} from "../github.com/wailsapp/wails/v3/internal/eventdata.js";
 import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
 
 /**
- * Name of the custom event "time".
+ * Name of the custom event "clusters:changed".
  */
-export const Time = "time";
+export const ClustersChanged = "clusters:changed";
+
+/**
+ * Name of the custom event "instance:progress".
+ */
+export const InstanceProgress = "instance:progress";
+
+/**
+ * Name of the custom event "instances:changed".
+ */
+export const InstancesChanged = "instances:changed";
+
+/**
+ * Name of the custom event "terminal:data".
+ */
+export const TerminalData = "terminal:data";
+
+/**
+ * Name of the custom event "terminal:exit".
+ */
+export const TerminalExit = "terminal:exit";
 
