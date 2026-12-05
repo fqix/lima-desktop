@@ -155,6 +155,25 @@ export const zh = {
     forceStopConfirm: '强制停止',
   },
 
+  limaInstall: {
+    download: (version: string) => `下载 Lima ${version}`,
+    // host 是下载地址的域名，size 是压缩包的大小（未知时为 null），dir 是存放的目录。
+    hint: (host: string, size: string | null, dir: ReactNode): ReactNode => (
+      <>
+        从 {host} 下载官方发布的压缩包{size && `（约 ${size}）`}，校验后解压到 {dir}。不需要管理员权限，也不改动系统的其他位置。
+      </>
+    ),
+    downloading: '正在下载 Lima…',
+    extracting: '正在解压…',
+    progress: (done: string, total: string) => `${done} / ${total}`,
+    failed: '下载 Lima 失败',
+    retry: '重试',
+    // 应用可以代为下载时，手动安装只是备选。
+    manualHint: (command: ReactNode): ReactNode => <>也可以自己安装（例如 {command}），然后重新打开本应用。</>,
+    linuxNote: '在 Linux 上，Lima 用 QEMU 运行虚拟机，需要另外安装 QEMU。',
+    windowsNote: '在 Windows 上，Lima 通过 WSL2 运行虚拟机，需要系统已经启用 WSL2。',
+  },
+
   row: {
     viewDetail: '查看详情',
     clusterBadge: (cluster: string, role: string) => `Kubernetes 集群 ${cluster} 的${role}`,

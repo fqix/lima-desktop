@@ -58,7 +58,7 @@ type e2eEnv struct {
 // newE2E 准备独立的 LIMA_HOME 并启动服务的后台循环；测试结束时删掉里面的全部实例。
 func newE2E(t *testing.T) *e2eEnv {
 	t.Helper()
-	if _, err := lima.FindBinary(); err != nil {
+	if _, err := lima.FindBinary(""); err != nil {
 		t.Skipf("limactl is not installed: %v", err)
 	}
 
@@ -70,7 +70,7 @@ func newE2E(t *testing.T) *e2eEnv {
 	t.Setenv("LIMA_HOME", home)
 	keep := os.Getenv("LIMA_E2E_KEEP") != ""
 
-	client, err := lima.NewClient()
+	client, err := lima.NewClient("")
 	if err != nil {
 		t.Fatalf("find limactl: %v", err)
 	}

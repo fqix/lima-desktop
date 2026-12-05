@@ -151,6 +151,24 @@ export const en: Messages = {
     forceStopConfirm: 'Force stop',
   },
 
+  limaInstall: {
+    download: (version) => `Download Lima ${version}`,
+    hint: (host, size, dir) => (
+      <>
+        Downloads the official release archive from {host}{size && ` (about ${size})`}, verifies it and unpacks it to {dir}. No administrator
+        rights are needed and nothing else on the system is changed.
+      </>
+    ),
+    downloading: 'Downloading Lima…',
+    extracting: 'Unpacking…',
+    progress: (done, total) => `${done} / ${total}`,
+    failed: 'Failed to download Lima',
+    retry: 'Retry',
+    manualHint: (command) => <>You can also install it yourself (for example {command}) and reopen this app.</>,
+    linuxNote: 'On Linux, Lima runs virtual machines with QEMU, which has to be installed separately.',
+    windowsNote: 'On Windows, Lima runs virtual machines through WSL2, which has to be enabled first.',
+  },
+
   row: {
     viewDetail: 'View details',
     clusterBadge: (cluster, role) => `${role} of Kubernetes cluster ${cluster}`,

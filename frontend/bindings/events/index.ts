@@ -24,6 +24,11 @@ export const InstanceProgress = "instance:progress";
 export const InstancesChanged = "instances:changed";
 
 /**
+ * Name of the custom event "lima:install".
+ */
+export const LimaInstall = "lima:install";
+
+/**
  * Name of the custom event "terminal:data".
  */
 export const TerminalData = "terminal:data";

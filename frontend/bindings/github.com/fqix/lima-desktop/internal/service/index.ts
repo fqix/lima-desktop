@@ -16,6 +16,8 @@ export type {
     Diagnostics,
     Info,
     KubeconfigInfo,
+    LimaDownload,
+    LimaInstallProgress,
     NodeSize,
     Progress,
     Snapshot,

@@ -45,7 +45,7 @@ Lima Desktop 是 `limactl` 的图形界面：实例的状态一眼可见，创�
 
 - 以 macOS 为主，目前只在 Apple 芯片的 macOS 上开发和测试过。
 - Linux 和 Windows 的安装包也会构建，但还没有测试过。Lima 在 Windows 上本身还是实验性的，内嵌终端和"在系统终端中打开"在 Windows 上不可用。
-- [Lima](https://lima-vm.io/docs/installation/)，例如 `brew install lima`。在 Lima 2.3.0 上测试。应用会在 `PATH` 和常见的安装位置（如 `/opt/homebrew/bin`、`/usr/local/bin`）查找 `limactl`。
+- [Lima](https://lima-vm.io/docs/installation/)，例如 `brew install lima`。在 Lima 2.3.0 上测试。应用会在 `PATH` 和常见的安装位置（如 `/opt/homebrew/bin`、`/usr/local/bin`）查找 `limactl`；都找不到时，可以让应用[代为下载](#下载-lima)。
 
 ## 安装
 
@@ -87,7 +87,7 @@ cd lima-desktop && wails3 package
 
 ## 使用
 
-1. 打开应用。侧边栏底部显示找到的 `limactl`；找不到时，实例页会说明怎样安装 Lima。
+1. 打开应用。侧边栏底部显示找到的 `limactl`；找不到时，实例页可以代为下载 Lima，也会说明怎样自己安装。
 2. **实例 → 新建实例**：依次选择模板、规格、挂载与网络，然后创建并（可选）启动虚拟机，启动过程中可以看到进度和日志。
 3. **Kubernetes → 新建集群**：创建一个控制面和若干工作节点，节点命名为 `<集群名>-cp` 和 `<集群名>-worker-N`。集群就绪后，**连接** 会给出导出的 kubeconfig 和使用它的命令。
 4. 在侧边栏底部的 **语言** 里切换界面语言。
@@ -97,6 +97,29 @@ cd lima-desktop && wails3 package
 - 应用自己的数据在 `~/Library/Application Support/lima-desktop/`：`clusters.json` 记录哪些实例组成了哪个集群，`kubeconfigs/` 存放导出的 kubeconfig。kubeconfig 里有集群管理员的证书，只有当前用户可读。
 - 集群拥有登记为它节点的那些实例：删除集群会把它们全部删掉；集群存在期间，其他实例不能使用这些名字。
 - `limactl` 的报错按英文原文显示，方便搜索。
+
+### 下载 Lima
+
+找不到 `limactl` 时，点实例页上的 **下载 Lima** 就可以让应用把它装好：
+
+- 应用从 GitHub 下载官方发布的压缩包，版本是应用测试时用的那个（目前是 2.3.0），用应用内置的 SHA-256 校验和核对后，解压到数据目录下的 `lima/<版本>/`：macOS 是 `~/Library/Application Support/lima-desktop/`，Linux 是 `~/.local/share/lima-desktop/`，Windows 是 `%LocalAppData%\lima-desktop\`。不需要管理员权限，不改动系统的其他位置，装好后立即可用，不用重启应用。
+- 你自己安装的 Lima 始终优先；只有找不到别的 `limactl` 时，才会用应用下载的这一份。
+- Linux 上 Lima 还需要 QEMU，Windows 上需要 WSL2，这些应用不会代装。
+- 下载会使用 `HTTPS_PROXY` 环境变量指定的代理。要从镜像下载，或者换一个 Lima 版本，可以在启动应用时把 `LIMA_DESKTOP_LIMA_RELEASE` 设成一个 JSON 文件的路径，内容如下。文件从 `<baseURL>/v<version>/<name>` 下载；`assets` 的键是 Go 的 `<系统>/<架构>` 写法（`darwin`、`linux`、`windows`；`arm64`、`amd64`）。
+
+```json
+{
+  "version": "2.3.0",
+  "baseURL": "https://mirror.example.com/lima-vm/lima/releases/download",
+  "assets": {
+    "darwin/arm64": {
+      "name": "lima-2.3.0-Darwin-arm64.tar.gz",
+      "sha256": "b7af444bd8f91d3c307477e562f2cf3bd7595d62b9429185e4fa841563578cfc",
+      "size": 50317981
+    }
+  }
+}
+```
 
 ## 开发
 

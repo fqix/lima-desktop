@@ -15,6 +15,7 @@ declare module "@wailsio/runtime" {
             "clusters:changed": service$0.Cluster[] | null;
             "instance:progress": service$0.Progress;
             "instances:changed": service$0.Snapshot;
+            "lima:install": service$0.LimaInstallProgress;
             "terminal:data": service$0.TerminalData;
             "terminal:exit": service$0.TerminalExit;
         }

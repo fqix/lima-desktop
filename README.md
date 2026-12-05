@@ -45,7 +45,7 @@ The app keeps no VM state of its own. Everything goes through the `limactl` on y
 
 - macOS is the primary platform; development and testing happen on Apple silicon only so far.
 - Packages for Linux and Windows are built as well but have not been tested yet. On Windows, where Lima itself is still experimental, the embedded terminal and "Open in system terminal" are not available.
-- [Lima](https://lima-vm.io/docs/installation/), for example `brew install lima`. Tested with Lima 2.3.0. The app looks for `limactl` in `PATH` and in the usual install locations such as `/opt/homebrew/bin` and `/usr/local/bin`.
+- [Lima](https://lima-vm.io/docs/installation/), for example `brew install lima`. Tested with Lima 2.3.0. The app looks for `limactl` in `PATH` and in the usual install locations such as `/opt/homebrew/bin` and `/usr/local/bin`. If there is none, it can [download Lima](#downloading-lima) for you.
 
 ## Installation
 
@@ -87,7 +87,7 @@ This produces `bin/lima-desktop.app`, signed ad hoc. Open it directly or move it
 
 ## Usage
 
-1. Open the app. The sidebar footer shows the `limactl` it found; if none is found, the instance page explains how to install Lima.
+1. Open the app. The sidebar footer shows the `limactl` it found; if none is found, the instance page offers to download Lima and explains how to install it yourself.
 2. **Instances → New instance** walks through template, resources, mounts and network, then creates and optionally starts the VM. Progress and logs are shown while it boots.
 3. **Kubernetes → New cluster** creates a control plane and any number of workers. Nodes are named `<cluster>-cp` and `<cluster>-worker-N`. When the cluster is up, **Connect** shows the exported kubeconfig and the commands to use it.
 4. Change the language from **Language** at the bottom of the sidebar.
@@ -97,6 +97,29 @@ Things worth knowing:
 - App data lives in `~/Library/Application Support/lima-desktop/`: `clusters.json` records which instances form which cluster, and `kubeconfigs/` holds the exported kubeconfigs. Those contain the cluster admin certificate and are readable by the current user only.
 - A cluster owns the instances recorded as its nodes. Deleting a cluster deletes all of them, and their names cannot be used by other instances while the cluster exists.
 - Error messages from `limactl` are shown verbatim, in English, so that they can be searched for.
+
+### Downloading Lima
+
+When no `limactl` is found, **Download Lima** on the instance page fetches it for you:
+
+- The app downloads the official release archive of the Lima version it is tested with (currently 2.3.0) from GitHub, checks it against the SHA-256 checksum built into the app and unpacks it to `lima/<version>/` in its data directory: `~/Library/Application Support/lima-desktop/` on macOS, `~/.local/share/lima-desktop/` on Linux and `%LocalAppData%\lima-desktop\` on Windows. No administrator rights are needed and nothing else on the system is changed. The app starts using it right away.
+- A Lima you installed yourself always takes precedence. The downloaded copy is only used when no other `limactl` is found.
+- On Linux, Lima also needs QEMU, and on Windows it needs WSL2. The app does not install those.
+- The download honours the `HTTPS_PROXY` environment variable. To download from a mirror, or to use another Lima version, start the app with `LIMA_DESKTOP_LIMA_RELEASE` set to the path of a JSON file like the one below. Files are fetched from `<baseURL>/v<version>/<name>`, and the keys under `assets` are `<os>/<arch>` as Go names them (`darwin`, `linux`, `windows`; `arm64`, `amd64`).
+
+```json
+{
+  "version": "2.3.0",
+  "baseURL": "https://mirror.example.com/lima-vm/lima/releases/download",
+  "assets": {
+    "darwin/arm64": {
+      "name": "lima-2.3.0-Darwin-arm64.tar.gz",
+      "sha256": "b7af444bd8f91d3c307477e562f2cf3bd7595d62b9429185e4fa841563578cfc",
+      "size": 50317981
+    }
+  }
+}
+```
 
 ## Development
 

@@ -4,6 +4,10 @@ import { defineConfig, devices } from '@playwright/test'
 // 运行前先在仓库根目录构建 server：wails3 task build:server
 const port = process.env.E2E_PORT ?? '18650'
 const baseURL = `http://localhost:${port}`
+// 第二个后端：找不到 limactl、需要下载 Lima 的场景（e2e/install-server.mjs），只有 install.spec.ts 用它。
+const installPort = process.env.E2E_INSTALL_PORT ?? '18651'
+const installURL = `http://localhost:${installPort}`
+const chrome = { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 }, locale: 'zh-CN' }
 
 export default defineConfig({
   testDir: './e2e',
@@ -23,13 +27,23 @@ export default defineConfig({
   },
   // 界面默认跟随系统语言。用例里的文案都是中文，所以固定用中文环境；language.spec.ts 里另测英文。
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 }, locale: 'zh-CN' } },
+    { name: 'chromium', testIgnore: /install\.spec\.ts/, use: chrome },
+    { name: 'install', testMatch: /install\.spec\.ts/, use: { ...chrome, baseURL: installURL } },
   ],
-  webServer: {
-    command: 'node e2e/server.mjs',
-    url: baseURL,
-    reuseExistingServer: false,
-    timeout: 30_000,
-    env: { E2E_PORT: port },
-  },
+  webServer: [
+    {
+      command: 'node e2e/server.mjs',
+      url: baseURL,
+      reuseExistingServer: false,
+      timeout: 30_000,
+      env: { E2E_PORT: port },
+    },
+    {
+      command: 'node e2e/install-server.mjs',
+      url: installURL,
+      reuseExistingServer: false,
+      timeout: 30_000,
+      env: { E2E_INSTALL_PORT: installPort },
+    },
+  ],
 })
