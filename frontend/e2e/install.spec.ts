@@ -89,7 +89,9 @@ test('下载完成后不用重启就能使用', async ({ page }) => {
   // 其他页面也跟着可用了。
   await page.getByRole('button', { name: '诊断与维护', exact: true }).click()
   await expect(page.getByText('limactl 2.3.0-fake').first()).toBeVisible()
-  await expect(page.getByRole('alert')).toHaveCount(0)
+  // 等诊断页的内容读出来（它来自下载到的 limactl）再检查，否则页面还空着时什么断言都能过。
+  await expect(page.getByText('# Lima network sudoers')).toBeVisible()
+  await expect(page.getByText('找不到可用的 limactl')).toHaveCount(0)
 
   // 重新打开后直接可用，不再提示下载。
   await page.goto('/')
