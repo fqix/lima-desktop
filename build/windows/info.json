@@ -7,11 +7,11 @@
 		"0409": {
 			"FileVersion": "0.1.0",
 			"ProductVersion": "0.1.0",
-			"CompanyName": "My Company",
+			"CompanyName": "fqix",
 			"FileDescription": "Desktop client for Lima virtual machines",
-			"LegalCopyright": "© 2026, My Company",
+			"LegalCopyright": "(c) 2026 fqix",
 			"ProductName": "Lima Desktop",
-			"Comments": "This is a comment"
+			"Comments": "https://github.com/fqix/lima-desktop"
 		}
 	}
 }

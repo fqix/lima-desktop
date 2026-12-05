@@ -11,8 +11,8 @@ section: "default"
 priority: "extra"
 maintainer: ${GIT_COMMITTER_NAME} <${GIT_COMMITTER_EMAIL}>
 description: "Desktop client for Lima virtual machines"
-vendor: "My Company"
-homepage: "https://wails.io"
+vendor: "fqix"
+homepage: "https://github.com/fqix/lima-desktop"
 license: "MIT"
 release: "1"
 

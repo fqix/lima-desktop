@@ -69,6 +69,18 @@ tasks:
     cmds:
       - task: common:run:docker
 
+  update:build-assets:
+    summary: Regenerates the platform files under build/ from build/config.yml
+    desc: |
+      Wraps common:update:build-assets. The nfpm.yaml template hard-codes the Wails homepage,
+      so the homepage of the deb / rpm packages is pointed back at this project afterwards.
+    cmds:
+      - task: common:update:build-assets
+      # 写成块标量：命令里有冒号加空格，直接写在一行里会被 YAML 当成映射。
+      - |
+        sed -i.bak -E 's#^homepage: .*#homepage: "https://github.com/fqix/lima-desktop"#' build/linux/nfpm/nfpm.yaml
+        rm -f build/linux/nfpm/nfpm.yaml.bak
+
   test:e2e:
     summary: Runs the Go end-to-end tests against the real limactl
     desc: |
