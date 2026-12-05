@@ -19,6 +19,13 @@ import * as lima$0 from "../lima/models.js";
 import * as $models from "./models.js";
 
 /**
+ * CancelLimaInstall 取消正在进行的下载；没有下载在进行时什么也不做。
+ */
+export function CancelLimaInstall(): $CancellablePromise<void> {
+    return $Call.ByID(1877126781);
+}
+
+/**
  * Clone 把实例 name 复制成 newName。复制期间两个名字都被占用。
  */
 export function Clone(name: string, newName: string): $CancellablePromise<void> {
@@ -136,6 +143,15 @@ export function FactoryReset(name: string): $CancellablePromise<void> {
  */
 export function Info(): $CancellablePromise<$models.Info> {
     return $Call.ByID(988371805);
+}
+
+/**
+ * InstallLima 下载 Lima 并开始使用其中的 limactl，阻塞到完成、失败或被取消；进度通过事件推送。
+ * 只在找不到 limactl 时可用。下载属于应用而不是发起它的那个窗口，所以不随调用方的 ctx 取消，
+ * 要取消请调用 CancelLimaInstall；被取消不算失败，返回 nil。
+ */
+export function InstallLima(): $CancellablePromise<void> {
+    return $Call.ByID(779743525);
 }
 
 /**

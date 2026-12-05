@@ -150,6 +150,21 @@ export interface Info {
     "binary": string;
     "version": string;
     "error": string;
+
+    /**
+     * Platform 是应用运行的平台，形如 "darwin/arm64"；界面据此给出对应系统的安装方法。
+     */
+    "platform": string;
+
+    /**
+     * Download 是找不到 limactl 时应用可以代为下载的 Lima；当前平台没有可下载的版本时为 nil。
+     */
+    "download": LimaDownload | null;
+
+    /**
+     * Installing 表示 Lima 正在下载或安装，进度通过事件推送。
+     */
+    "installing": boolean;
 }
 
 /**
@@ -170,6 +185,49 @@ export interface KubeconfigInfo {
      * Content 是 kubeconfig 的内容，里面有集群管理员的证书和私钥。
      */
     "content": string;
+}
+
+/**
+ * LimaDownload 描述应用可以代为下载的 Lima。
+ */
+export interface LimaDownload {
+    "version": string;
+
+    /**
+     * Size 是压缩包的字节数；未知时为 0。
+     */
+    "size": number;
+
+    /**
+     * URL 是压缩包的地址。下载失败时界面会给出它，方便手动下载。
+     */
+    "url": string;
+
+    /**
+     * Dir 是下载后存放的目录。
+     */
+    "dir": string;
+}
+
+/**
+ * LimaInstallProgress 是下载、安装 Lima 过程中的一次进展。
+ */
+export interface LimaInstallProgress {
+    /**
+     * Phase 取值：downloading、extracting，以及表示结束的 done、failed、cancelled。
+     */
+    "phase": string;
+
+    /**
+     * Done 和 Total 是已下载和总共的字节数；Total 为 0 表示总大小未知。
+     */
+    "done": number;
+    "total": number;
+
+    /**
+     * Error 只在 failed 时有值。
+     */
+    "error": string;
 }
 
 /**

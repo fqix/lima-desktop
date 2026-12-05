@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -20,7 +21,7 @@ const binaryName = "limactl"
 
 // 从 Finder 启动的应用拿不到 shell 里配置的 PATH，这里列出 limactl 的常见安装位置作为兜底，
 // 同时也补进子进程的 PATH，保证 limactl 能找到 ssh 等依赖。
-var fallbackDirs = []string{
+var unixFallbackDirs = []string{
 	"/opt/homebrew/bin",
 	"/usr/local/bin",
 	"/usr/bin",
@@ -29,7 +30,15 @@ var fallbackDirs = []string{
 	"/sbin",
 }
 
-// ErrNotFound 表示在 PATH 和常见安装位置都没有找到 limactl。
+// fallbackDirs 返回指定系统上的兜底目录。Windows 上图形程序拿到的就是完整的 PATH，不需要兜底。
+func fallbackDirs(goos string) []string {
+	if goos == "windows" {
+		return nil
+	}
+	return unixFallbackDirs
+}
+
+// ErrNotFound 表示在 PATH、常见安装位置和应用自己的下载目录里都没有找到 limactl。
 var ErrNotFound = errors.New("limactl not found")
 
 // 实例名规则与 Lima 自身一致：字母数字开头结尾，中间允许用 . _ - 分隔。
@@ -48,9 +57,9 @@ type Client struct {
 	env []string
 }
 
-// NewClient 查找 limactl 并返回可用的 Client；找不到时返回 ErrNotFound。
-func NewClient() (*Client, error) {
-	bin, err := FindBinary()
+// NewClient 查找 limactl（见 FindBinary）并返回可用的 Client；找不到时返回 ErrNotFound。
+func NewClient(managedDir string) (*Client, error) {
+	bin, err := FindBinary(managedDir)
 	if err != nil {
 		return nil, err
 	}
@@ -68,28 +77,38 @@ func (c *Client) Binary() string { return c.bin }
 // Env 返回运行 limactl 时使用的环境变量（已经补全了 PATH）的副本。
 func (c *Client) Env() []string { return append([]string(nil), c.env...) }
 
-// FindBinary 依次在 PATH 和常见安装位置查找 limactl。
-func FindBinary() (string, error) {
+// FindBinary 依次在 PATH、常见安装位置和 managedDir 里查找 limactl。
+// managedDir 是应用自己下载的 Lima 所在的目录（见 Install），为空时不查；
+// 排在最后，是为了让用户自己安装的 Lima 始终优先。
+func FindBinary(managedDir string) (string, error) {
 	if p, err := exec.LookPath(binaryName); err == nil {
 		return p, nil
 	}
-	for _, dir := range fallbackDirs {
-		p := filepath.Join(dir, binaryName)
-		if info, err := os.Stat(p); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+	for _, dir := range fallbackDirs(runtime.GOOS) {
+		if p := filepath.Join(dir, executableName(runtime.GOOS)); isExecutable(p) {
 			return p, nil
 		}
+	}
+	if p, ok := InstalledBinary(managedDir); ok {
+		return p, nil
 	}
 	return "", ErrNotFound
 }
 
 // buildEnv 在原有环境变量基础上，把 limactl 所在目录和兜底目录补进 PATH（已有的不重复添加）。
 func buildEnv(environ []string, binDir string) []string {
+	return buildEnvFor(runtime.GOOS, environ, binDir)
+}
+
+func buildEnvFor(goos string, environ []string, binDir string) []string {
 	const prefix = "PATH="
 	var current string
 	env := make([]string, 0, len(environ)+1)
 	for _, kv := range environ {
-		if strings.HasPrefix(kv, prefix) {
-			current = strings.TrimPrefix(kv, prefix)
+		key, value, _ := strings.Cut(kv, "=")
+		// Windows 的环境变量名不区分大小写，系统里通常写作 Path。
+		if key == "PATH" || (goos == "windows" && strings.EqualFold(key, "PATH")) {
+			current = value
 			continue
 		}
 		env = append(env, kv)
@@ -108,7 +127,7 @@ func buildEnv(environ []string, binDir string) []string {
 		add(dir)
 	}
 	add(binDir)
-	for _, dir := range fallbackDirs {
+	for _, dir := range fallbackDirs(goos) {
 		add(dir)
 	}
 	return append(env, prefix+strings.Join(dirs, string(os.PathListSeparator)))

@@ -18,6 +18,7 @@ import { CreateWizard } from './create-wizard'
 import { EditDialog } from './edit-dialog'
 import { InstanceDetail, type DetailTab } from './instance-detail'
 import { InstanceRow, PendingRow, type InstanceAction } from './instance-row'
+import { LimaMissing } from './lima-missing'
 import { NameDialog } from './name-dialog'
 import { SnapshotDialog } from './snapshot-dialog'
 
@@ -43,7 +44,7 @@ interface Props {
 
 export function InstancesPage({ state, clusters, view, onViewChange, onOpenCluster }: Props) {
   const m = useMessages()
-  const { info, instances, operations, progress, loadError, reload } = state
+  const { info, instances, operations, progress, loadError, reload, install } = state
   const { membership } = clusters
   const [dialog, setDialog] = useState<DialogState>(null)
   const close = useCallback(() => setDialog(null), [])
@@ -151,15 +152,7 @@ export function InstancesPage({ state, clusters, view, onViewChange, onOpenClust
               </Alert>
             )}
 
-            {unavailable && (
-              <div className="mx-auto mt-[12vh] max-w-md text-center">
-                <h2 className="mb-2 text-base font-semibold">{m.common.limactlMissing}</h2>
-                <p className="mb-2 break-all">{info.error || m.common.unknownReason}</p>
-                <p className="text-xs text-muted-foreground">
-                  {m.instances.installHint(<code className="select-text rounded bg-muted px-1">brew install lima</code>)}
-                </p>
-              </div>
-            )}
+            {unavailable && <LimaMissing info={info} install={install} />}
 
             {!unavailable && instances === null && !loadError && (
               <p className="mt-[12vh] text-center text-xs text-muted-foreground">{m.instances.loading}</p>

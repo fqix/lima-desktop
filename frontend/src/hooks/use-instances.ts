@@ -4,6 +4,7 @@ import {
   InstanceProgress,
   InstanceService,
   InstancesChanged,
+  LimaInstall,
   type Info,
   type Instance,
   type Progress,
@@ -13,6 +14,16 @@ import { errorMessage } from '@/lib/format'
 
 // 启动进度在最后一次更新后保留这么久；之后认为它已经过时，不再显示。
 const PROGRESS_TTL_MS = 20_000
+
+// 找不到 limactl 时，由应用下载 Lima 的过程。
+export interface LimaInstallState {
+  // 正在下载或解压时的进度；没有在进行时为 null。total 为 0 表示总大小未知。
+  progress: { phase: string; done: number; total: number } | null
+  // 最近一次下载失败的原因。
+  error: string | null
+  start: () => void
+  cancel: () => void
+}
 
 export interface InstancesState {
   // limactl 的可用情况；还没查到时为 null。
@@ -26,6 +37,7 @@ export interface InstancesState {
   // 加载实例列表失败的原因。
   loadError: string | null
   reload: () => void
+  install: LimaInstallState
 }
 
 export function useInstances(): InstancesState {
@@ -33,6 +45,8 @@ export function useInstances(): InstancesState {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
   const [progress, setProgress] = useState<Record<string, Progress>>({})
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [installProgress, setInstallProgress] = useState<LimaInstallState['progress']>(null)
+  const [installError, setInstallError] = useState<string | null>(null)
   const alive = useRef(true)
   const progressTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
 
@@ -51,10 +65,8 @@ export function useInstances(): InstancesState {
       })
   }, [])
 
-  useEffect(() => {
-    alive.current = true
-    const timers = progressTimers.current
-
+  // 查询 limactl 的可用情况；可用时顺带加载实例列表。启动时查一次，Lima 下载完成后再查一次。
+  const refreshInfo = useCallback(() => {
     InstanceService.Info()
       .then((next) => {
         if (!alive.current) {
@@ -64,12 +76,77 @@ export function useInstances(): InstancesState {
         if (next.available) {
           reload()
         }
+        // 下载是在这个页面打开之前开始的（例如下载途中刷新了页面）：先显示为进行中，具体进度等下一个事件。
+        if (next.installing) {
+          setInstallProgress((current) => current ?? { phase: 'downloading', done: 0, total: next.download?.size ?? 0 })
+        }
       })
       .catch((err) => {
         if (alive.current) {
-          setInfo({ available: false, binary: '', version: '', error: errorMessage(err) })
+          setInfo({
+            available: false,
+            binary: '',
+            version: '',
+            error: errorMessage(err),
+            platform: '',
+            download: null,
+            installing: false,
+          })
         }
       })
+  }, [reload])
+
+  const downloadSize = info?.download?.size ?? 0
+  const startInstall = useCallback(() => {
+    setInstallError(null)
+    // 立刻给出反馈，不等第一个进度事件。
+    setInstallProgress({ phase: 'downloading', done: 0, total: downloadSize })
+    // 结果既会从这里返回，也会通过事件送达；两边做的是同一件事，谁先到都可以。
+    InstanceService.InstallLima()
+      .then(() => {
+        if (alive.current) {
+          setInstallProgress(null)
+          refreshInfo()
+        }
+      })
+      .catch((err) => {
+        if (alive.current) {
+          setInstallProgress(null)
+          setInstallError(errorMessage(err))
+        }
+      })
+  }, [refreshInfo, downloadSize])
+
+  const cancelInstall = useCallback(() => {
+    // 取消的结果由 InstallLima 的返回和事件体现，这里不需要处理。
+    InstanceService.CancelLimaInstall().catch(() => {})
+  }, [])
+
+  useEffect(() => {
+    alive.current = true
+    const timers = progressTimers.current
+
+    refreshInfo()
+
+    const offInstall = Events.On(LimaInstall, (event) => {
+      const update = event.data
+      switch (update.phase) {
+        case 'done':
+          setInstallProgress(null)
+          setInstallError(null)
+          refreshInfo()
+          break
+        case 'failed':
+          setInstallProgress(null)
+          setInstallError((current) => current ?? update.error)
+          break
+        case 'cancelled':
+          setInstallProgress(null)
+          break
+        default:
+          setInstallProgress({ phase: update.phase, done: update.done, total: update.total })
+      }
+    })
 
     const offChanged = Events.On(InstancesChanged, (event) => {
       setSnapshot(event.data)
@@ -99,6 +176,7 @@ export function useInstances(): InstancesState {
 
     return () => {
       alive.current = false
+      offInstall()
       offChanged()
       offProgress()
       for (const name of Object.keys(timers)) {
@@ -106,7 +184,7 @@ export function useInstances(): InstancesState {
         delete timers[name]
       }
     }
-  }, [reload])
+  }, [refreshInfo])
 
   const instances = snapshot
     ? [...(snapshot.instances ?? [])].sort((a, b) => a.name.localeCompare(b.name))
@@ -119,5 +197,11 @@ export function useInstances(): InstancesState {
     }
   }
 
-  return { info, instances, operations, progress, loadError, reload }
+  const install: LimaInstallState = {
+    progress: installProgress,
+    error: installError,
+    start: startInstall,
+    cancel: cancelInstall,
+  }
+  return { info, instances, operations, progress, loadError, reload, install }
 }

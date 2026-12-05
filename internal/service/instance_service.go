@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"runtime"
 	"sync"
 	"time"
 
@@ -74,13 +75,32 @@ type Info struct {
 	Binary    string `json:"binary"`
 	Version   string `json:"version"`
 	Error     string `json:"error"`
+	// Platform 是应用运行的平台，形如 "darwin/arm64"；界面据此给出对应系统的安装方法。
+	Platform string `json:"platform"`
+	// Download 是找不到 limactl 时应用可以代为下载的 Lima；当前平台没有可下载的版本时为 nil。
+	Download *LimaDownload `json:"download"`
+	// Installing 表示 Lima 正在下载或安装，进度通过事件推送。
+	Installing bool `json:"installing"`
 }
 
 // InstanceService 向前端提供实例的查询、起停删，以及状态变化的实时推送。
 type InstanceService struct {
+	// client 在找到 limactl 之前是 nil。它可能在运行中途由 InstallLima 设置，
+	// 所以要在持有 mu 时读写；ready 返回 nil 之后可以直接使用。
 	client  *lima.Client
 	initErr error
 	emit    func(name string, data any)
+
+	// 下面几项在 ServiceStartup 里确定，之后不再改变。
+	// baseCtx 的生命周期与应用一致，后台循环和下载都从它派生。
+	baseCtx context.Context
+	// limaDir 是应用自己下载的 Lima 存放的目录。
+	limaDir string
+	// release 是可供下载的 Lima；releaseErr 非空表示用户指定的发布信息有问题，此时不提供下载。
+	release    lima.Release
+	releaseErr error
+	// ignoreSystemLima 为 true 时不使用系统里安装的 limactl。
+	ignoreSystemLima bool
 	// openTerminal 在系统终端里执行命令；测试里会替换掉。
 	openTerminal func(argv []string) error
 	// memberOf 返回实例所属的 Kubernetes 集群名，不属于任何集群时返回空。
@@ -93,7 +113,11 @@ type InstanceService struct {
 
 	mu         sync.Mutex
 	operations map[string]string
-	lastSent   []byte
+	// installCancel 在下载 Lima 期间非空，调用它可以取消下载。
+	installCancel context.CancelFunc
+	// closed 在应用开始退出后为 true，此后不再启动后台循环。
+	closed   bool
+	lastSent []byte
 	// dirs 缓存实例名 -> 实例目录，随实例列表刷新。
 	dirs map[string]string
 
@@ -108,6 +132,8 @@ func NewInstanceService() *InstanceService {
 		},
 		openTerminal: launchTerminal,
 		memberOf:     func(string) string { return "" },
+		baseCtx:      context.Background(),
+		release:      lima.DefaultRelease,
 		refreshCh:    make(chan struct{}, 1),
 		operations:   map[string]string{},
 		dirs:         map[string]string{},
@@ -118,7 +144,9 @@ func NewInstanceService() *InstanceService {
 // ServiceStartup 在应用启动时由 Wails 调用。
 // 找不到 limactl 不算启动失败：界面仍然打开，并通过 Info 告诉用户原因。
 func (s *InstanceService) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
-	client, err := lima.NewClient()
+	s.baseCtx = ctx
+	s.configureLima()
+	client, err := s.findClient()
 	if err != nil {
 		s.initErr = err
 		log.Printf("limactl unavailable: %v", err)
@@ -130,8 +158,15 @@ func (s *InstanceService) ServiceStartup(ctx context.Context, _ application.Serv
 
 // ServiceShutdown 在应用退出时由 Wails 调用，结束事件流子进程和后台循环。
 func (s *InstanceService) ServiceShutdown() error {
-	if s.cancel != nil {
-		s.cancel()
+	s.mu.Lock()
+	s.closed = true
+	cancel, installCancel := s.cancel, s.installCancel
+	s.mu.Unlock()
+	if installCancel != nil {
+		installCancel()
+	}
+	if cancel != nil {
+		cancel()
 	}
 	s.wg.Wait()
 
@@ -143,6 +178,13 @@ func (s *InstanceService) ServiceShutdown() error {
 }
 
 func (s *InstanceService) startLoops(ctx context.Context, client *lima.Client) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.startLoopsLocked(ctx, client)
+}
+
+// startLoopsLocked 要在持有 mu 时调用。
+func (s *InstanceService) startLoopsLocked(ctx context.Context, client *lima.Client) {
 	s.client = client
 	ctx, s.cancel = context.WithCancel(ctx)
 	s.wg.Add(2)
@@ -158,13 +200,24 @@ func (s *InstanceService) startLoops(ctx context.Context, client *lima.Client) {
 
 // Info 返回 limactl 的路径和版本；不可用时带上原因。
 func (s *InstanceService) Info(ctx context.Context) Info {
-	if s.client == nil {
-		return Info{Error: errString(s.initErr)}
+	s.mu.Lock()
+	client, initErr, installing := s.client, s.initErr, s.installCancel != nil
+	s.mu.Unlock()
+
+	info := Info{Platform: runtime.GOOS + "/" + runtime.GOARCH}
+	if client == nil {
+		info.Error = errString(initErr)
+		info.Download = s.limaDownload()
+		info.Installing = installing
+		if s.releaseErr != nil {
+			info.Error = fmt.Sprintf("%s; %v", info.Error, s.releaseErr)
+		}
+		return info
 	}
-	info := Info{Binary: s.client.Binary()}
+	info.Binary = client.Binary()
 	ctx, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
-	version, err := s.client.Version(ctx)
+	version, err := client.Version(ctx)
 	if err != nil {
 		info.Error = err.Error()
 		return info
@@ -249,6 +302,8 @@ func (s *InstanceService) endOperation(name string) {
 }
 
 func (s *InstanceService) ready() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.client == nil {
 		if s.initErr != nil {
 			return s.initErr

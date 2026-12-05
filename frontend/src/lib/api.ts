@@ -9,6 +9,8 @@ export type {
   Diagnostics,
   Info,
   KubeconfigInfo,
+  LimaDownload,
+  LimaInstallProgress,
   NodeSize,
   Progress,
   Snapshot,
@@ -41,6 +43,7 @@ export {
   ClustersChanged,
   InstanceProgress,
   InstancesChanged,
+  LimaInstall,
   TerminalData as TerminalDataEvent,
   TerminalExit as TerminalExitEvent,
 } from '../../bindings/events'

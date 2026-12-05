@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -249,7 +250,7 @@ func TestServiceWithoutLimactl(t *testing.T) {
 func TestInfo(t *testing.T) {
 	s, fake, _ := newTestService(t)
 	info := s.Info(context.Background())
-	want := Info{Available: true, Binary: fake.Binary(), Version: "9.9.9"}
+	want := Info{Available: true, Binary: fake.Binary(), Version: "9.9.9", Platform: runtime.GOOS + "/" + runtime.GOARCH}
 	if info != want {
 		t.Errorf("Info = %+v, want %+v", info, want)
 	}
