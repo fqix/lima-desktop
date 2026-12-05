@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -112,7 +114,16 @@ func TestInstanceActionCommandLines(t *testing.T) {
 	}
 }
 
+// hostPath 把 Unix 写法的绝对路径变成当前系统上的绝对路径：Windows 上的绝对路径要带盘符。
+func hostPath(path string) string {
+	if runtime.GOOS == "windows" {
+		return `C:` + filepath.FromSlash(path)
+	}
+	return path
+}
+
 func TestCopyArgs(t *testing.T) {
+	a, b, out := hostPath("/a"), hostPath("/b"), hostPath("/out")
 	tests := []struct {
 		name        string
 		req         CopyRequest
@@ -122,20 +133,20 @@ func TestCopyArgs(t *testing.T) {
 	}{
 		{
 			name:        "upload several files",
-			req:         CopyRequest{Instance: "dev", Upload: true, HostPaths: []string{"/a", "/b"}, GuestPath: "/tmp/"},
-			wantSources: []string{"/a", "/b"},
+			req:         CopyRequest{Instance: "dev", Upload: true, HostPaths: []string{a, b}, GuestPath: "/tmp/"},
+			wantSources: []string{a, b},
 			wantTarget:  "dev:/tmp/",
 		},
 		{
 			name:        "download",
-			req:         CopyRequest{Instance: "dev", HostPaths: []string{"/out"}, GuestPath: "log.txt"},
+			req:         CopyRequest{Instance: "dev", HostPaths: []string{out}, GuestPath: "log.txt"},
 			wantSources: []string{"dev:log.txt"},
-			wantTarget:  "/out",
+			wantTarget:  out,
 		},
-		{name: "invalid instance", req: CopyRequest{Instance: "-x", HostPaths: []string{"/a"}, GuestPath: "b"}, wantErr: true},
+		{name: "invalid instance", req: CopyRequest{Instance: "-x", HostPaths: []string{a}, GuestPath: "b"}, wantErr: true},
 		{name: "relative host path", req: CopyRequest{Instance: "dev", HostPaths: []string{"a"}, GuestPath: "b"}, wantErr: true},
 		{name: "no host path", req: CopyRequest{Instance: "dev", GuestPath: "b"}, wantErr: true},
-		{name: "no guest path", req: CopyRequest{Instance: "dev", HostPaths: []string{"/a"}}, wantErr: true},
+		{name: "no guest path", req: CopyRequest{Instance: "dev", HostPaths: []string{a}}, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

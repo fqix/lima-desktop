@@ -66,6 +66,11 @@ func TestCreateArgs(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if runtime.GOOS == "windows" && len(tt.opts.Mounts) > 0 {
+				// Windows 上的绝对路径带盘符（C:\...），而冒号在 --mount-only 里用来分隔 :w 后缀，
+				// 所以那里没有能通过校验的自定义挂载路径。
+				t.Skip("custom mounts take Unix-style host paths")
+			}
 			got, stdin, err := createArgs(tt.opts)
 			if err != nil {
 				t.Fatalf("createArgs: %v", err)
