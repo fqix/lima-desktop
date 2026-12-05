@@ -1,48 +1,71 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!--
+    应用图标的设计稿。改完之后要重新导出（在 build 目录下执行）：
+
+      rsvg-convert -w 1024 -h 1024 appicon.svg -o appicon.png
+      wails3 generate icons -input appicon.png -macfilename darwin/icons.icns -windowsfilename windows/icon.ico -iconcomposerinput appicon.icon -macassetdir darwin
+
+    第二条命令从 appicon.png 生成 Windows 的 icon.ico，从 appicon.icon 生成 macOS 的 icons.icns 和 Assets.car。
+    它就是 wails3 task common:generate:icons 执行的命令；直接调用是因为那个任务只看 appicon.png 有没有变，
+    只改了 appicon.icon 里的文件时会被当成"已是最新"而跳过。
+    所以标题栏、提示符和青柠这些前景图形在 appicon.icon/Assets/lima_desktop_glyph.svg 里还有一份，两处要一起改。
+  -->
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#A6E35C"/>
-      <stop offset="1" stop-color="#1E9A52"/>
+      <stop offset="0" stop-color="#2F3542"/>
+      <stop offset="1" stop-color="#13161C"/>
     </linearGradient>
     <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.28"/>
-      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.12"/>
+      <stop offset="0.45" stop-color="#FFFFFF" stop-opacity="0"/>
     </linearGradient>
+    <clipPath id="tile">
+      <rect x="100" y="100" width="824" height="824" rx="185"/>
+    </clipPath>
     <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
       <feGaussianBlur in="SourceAlpha" stdDeviation="14"/>
       <feOffset dy="12"/>
-      <feComponentTransfer><feFuncA type="linear" slope="0.30"/></feComponentTransfer>
+      <feComponentTransfer><feFuncA type="linear" slope="0.35"/></feComponentTransfer>
       <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
     </filter>
     <filter id="glyphShadow" x="-20%" y="-20%" width="140%" height="140%">
       <feGaussianBlur in="SourceAlpha" stdDeviation="10"/>
       <feOffset dy="8"/>
-      <feComponentTransfer><feFuncA type="linear" slope="0.22"/></feComponentTransfer>
+      <feComponentTransfer><feFuncA type="linear" slope="0.35"/></feComponentTransfer>
       <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
     </filter>
   </defs>
-  <!-- macOS 图标网格：1024 画布里放 824 的圆角方形，四周留白给阴影 -->
+  <!-- macOS 图标网格：1024 画布里放 824 的圆角方形，四周留白给阴影。整个方形就是一个深色的终端窗口。 -->
   <g filter="url(#shadow)">
     <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
   </g>
+  <g clip-path="url(#tile)">
+    <!-- 终端窗口的标题栏和三个窗口按钮 -->
+    <rect x="100" y="100" width="824" height="136" fill="#FFFFFF" fill-opacity="0.07"/>
+    <rect x="100" y="234" width="824" height="3" fill="#000000" fill-opacity="0.28"/>
+    <circle cx="215" cy="170" r="22" fill="#FF5F57"/>
+    <circle cx="283" cy="170" r="22" fill="#FEBC2E"/>
+    <circle cx="351" cy="170" r="22" fill="#28C840"/>
+  </g>
   <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#sheen)"/>
   <g filter="url(#glyphShadow)">
-    <!-- 显示器：屏幕、支架、底座 -->
-    <rect x="252" y="288" width="520" height="364" rx="48" fill="#FFFFFF"/>
-    <rect x="470" y="640" width="84" height="66" fill="#FFFFFF"/>
-    <rect x="382" y="700" width="260" height="44" rx="22" fill="#FFFFFF"/>
-    <!-- 青柠切片 -->
-    <circle cx="512" cy="470" r="128" fill="#2F9E4A"/>
-    <circle cx="512" cy="470" r="110" fill="#F5FBE8"/>
-    <g fill="#9FDD4B">
-      <path d="M 513.44 455.07 L 521.20 374.44 A 96 96 0 0 1 573.06 395.92 L 521.54 458.43 A 15 15 0 0 0 513.44 455.07 Z"/>
-      <path d="M 523.57 460.46 L 586.08 408.94 A 96 96 0 0 1 607.56 460.80 L 526.93 468.56 A 15 15 0 0 0 523.57 460.46 Z"/>
-      <path d="M 526.93 471.44 L 607.56 479.20 A 96 96 0 0 1 586.08 531.06 L 523.57 479.54 A 15 15 0 0 0 526.93 471.44 Z"/>
-      <path d="M 521.54 481.57 L 573.06 544.08 A 96 96 0 0 1 521.20 565.56 L 513.44 484.93 A 15 15 0 0 0 521.54 481.57 Z"/>
-      <path d="M 510.56 484.93 L 502.80 565.56 A 96 96 0 0 1 450.94 544.08 L 502.46 481.57 A 15 15 0 0 0 510.56 484.93 Z"/>
-      <path d="M 500.43 479.54 L 437.92 531.06 A 96 96 0 0 1 416.44 479.20 L 497.07 471.44 A 15 15 0 0 0 500.43 479.54 Z"/>
-      <path d="M 497.07 468.56 L 416.44 460.80 A 96 96 0 0 1 437.92 408.94 L 500.43 460.46 A 15 15 0 0 0 497.07 468.56 Z"/>
-      <path d="M 502.46 458.43 L 450.94 395.92 A 96 96 0 0 1 502.80 374.44 L 510.56 455.07 A 15 15 0 0 0 502.46 458.43 Z"/>
+    <!-- 提示符 ❯ 和光标 -->
+    <polyline points="250,320 372,416 250,512" fill="none" stroke="#A6E35C" stroke-width="56" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="432" y="468" width="150" height="48" rx="12" fill="#F3F6F4"/>
+    <!-- 青柠切片：以 (690,690) 为圆心、半径 180 -->
+    <g transform="translate(690 690) scale(1.40625) translate(-512 -470)">
+      <circle cx="512" cy="470" r="128" fill="#37A84F"/>
+      <circle cx="512" cy="470" r="110" fill="#F5FBE8"/>
+      <g fill="#A6E35C">
+        <path d="M 513.44 455.07 L 521.20 374.44 A 96 96 0 0 1 573.06 395.92 L 521.54 458.43 A 15 15 0 0 0 513.44 455.07 Z"/>
+        <path d="M 523.57 460.46 L 586.08 408.94 A 96 96 0 0 1 607.56 460.80 L 526.93 468.56 A 15 15 0 0 0 523.57 460.46 Z"/>
+        <path d="M 526.93 471.44 L 607.56 479.20 A 96 96 0 0 1 586.08 531.06 L 523.57 479.54 A 15 15 0 0 0 526.93 471.44 Z"/>
+        <path d="M 521.54 481.57 L 573.06 544.08 A 96 96 0 0 1 521.20 565.56 L 513.44 484.93 A 15 15 0 0 0 521.54 481.57 Z"/>
+        <path d="M 510.56 484.93 L 502.80 565.56 A 96 96 0 0 1 450.94 544.08 L 502.46 481.57 A 15 15 0 0 0 510.56 484.93 Z"/>
+        <path d="M 500.43 479.54 L 437.92 531.06 A 96 96 0 0 1 416.44 479.20 L 497.07 471.44 A 15 15 0 0 0 500.43 479.54 Z"/>
+        <path d="M 497.07 468.56 L 416.44 460.80 A 96 96 0 0 1 437.92 408.94 L 500.43 460.46 A 15 15 0 0 0 497.07 468.56 Z"/>
+        <path d="M 502.46 458.43 L 450.94 395.92 A 96 96 0 0 1 502.80 374.44 L 510.56 455.07 A 15 15 0 0 0 502.46 458.43 Z"/>
+      </g>
     </g>
   </g>
 </svg>

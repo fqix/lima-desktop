@@ -1,6 +1,6 @@
 {
   "fill" : {
-    "automatic-gradient" : "srgb:0.24000,0.68000,0.33000,1.00000"
+    "automatic-gradient" : "srgb:0.13000,0.15000,0.19000,1.00000"
   },
   "groups" : [
     {
@@ -9,7 +9,7 @@
           "image-name" : "lima_desktop_glyph.svg",
           "name" : "lima_desktop_glyph",
           "position" : {
-            "scale" : 1.2,
+            "scale" : 1.24,
             "translation-in-points" : [
               0.0,
               0.0
