@@ -1,0 +1,159 @@
+<p align="center">
+  <img src="build/appicon.png" alt="Lima Desktop" width="128" />
+</p>
+
+<h1 align="center">Lima Desktop</h1>
+
+<p align="center">
+  <a href="https://lima-vm.io/">Lima</a> 虚拟机的桌面客户端，也用来管理搭在这些虚拟机上的 Kubernetes 集群。
+</p>
+
+<p align="center">
+  <a href="README.md">English</a> · <strong>简体中文</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/fqix/lima-desktop/actions/workflows/ci.yml"><img src="https://github.com/fqix/lima-desktop/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
+  <img src="https://img.shields.io/github/go-mod/go-version/fqix/lima-desktop" alt="Go version" />
+  <img src="https://img.shields.io/badge/platform-macOS-lightgrey.svg" alt="Platform: macOS" />
+</p>
+
+<p align="center">
+  <img src="docs/images/instances.zh-CN.png" alt="实例列表" width="820" />
+</p>
+
+Lima Desktop 是 `limactl` 的图形界面：实例的状态一眼可见，创建虚拟机有向导，启动过程能看到进度和日志，还能把几台虚拟机组成一个 Kubernetes 集群来管理。
+
+应用本身不保存虚拟机的任何状态，所有操作都通过本机的 `limactl` 完成，和命令行可以混用。
+
+## 功能
+
+- **实例**：列表与实时状态；新建向导（内置模板或自定义 YAML，可以先让 `limactl` 校验）；启动、停止、重启、删除、克隆、重命名、编辑配置、保护、开机自启、恢复出厂设置、快照。
+- **实例详情**：概览、实时日志、内嵌终端、实例的 `lima.yaml`；也可以在系统终端里打开 shell、复制 SSH 命令、拷贝文件、建立 SOCKS 隧道、截图。
+- **Kubernetes**：用 Lima 自带的 `k8s` 模板（kubeadm）创建多节点集群，可选 CNI（flannel、Cilium、Calico）、CSI 和 Ingress，支持镜像加速和编辑节点模板；增减工作节点，启动、停止、删除集群，导出可以直接使用的 kubeconfig。
+- **磁盘与网络**：对应 `limactl disk` 和 `limactl network`。
+- **诊断与维护**：`limactl info`、sudoers 检查、清理缓存。
+- **中文与英文**：默认跟随系统语言，可以在侧边栏切换。
+
+<p align="center">
+  <img src="docs/images/kubernetes.zh-CN.png" alt="一个 Kubernetes 集群" width="410" />
+  <img src="docs/images/cluster-wizard.zh-CN.png" alt="选择集群组件" width="410" />
+</p>
+
+## 运行环境
+
+- macOS。目前只在 Apple 芯片的 macOS 上开发和测试过。
+- [Lima](https://lima-vm.io/docs/installation/)，例如 `brew install lima`。在 Lima 2.3.0 上测试。应用会在 `PATH` 和常见的安装位置（如 `/opt/homebrew/bin`、`/usr/local/bin`）查找 `limactl`。
+
+## 安装
+
+目前还没有预编译的发行包，需要从源码构建。准备好 Xcode 命令行工具（`xcode-select --install`）、Go（版本见 `go.mod`）、Node.js 22，以及与 `go.mod` 里 Wails 版本一致的 `wails3` 命令行：
+
+```bash
+go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+```
+
+```bash
+git clone https://github.com/fqix/lima-desktop.git
+```
+
+```bash
+cd lima-desktop && wails3 package
+```
+
+产物是 `bin/lima-desktop.app`（临时签名）。直接打开，或者移到 `/Applications`。
+
+## 使用
+
+1. 打开应用。侧边栏底部显示找到的 `limactl`；找不到时，实例页会说明怎样安装 Lima。
+2. **实例 → 新建实例**：依次选择模板、规格、挂载与网络，然后创建并（可选）启动虚拟机，启动过程中可以看到进度和日志。
+3. **Kubernetes → 新建集群**：创建一个控制面和若干工作节点，节点命名为 `<集群名>-cp` 和 `<集群名>-worker-N`。集群就绪后，**连接** 会给出导出的 kubeconfig 和使用它的命令。
+4. 在侧边栏底部的 **语言** 里切换界面语言。
+
+几点说明：
+
+- 应用自己的数据在 `~/Library/Application Support/lima-desktop/`：`clusters.json` 记录哪些实例组成了哪个集群，`kubeconfigs/` 存放导出的 kubeconfig。kubeconfig 里有集群管理员的证书，只有当前用户可读。
+- 集群拥有登记为它节点的那些实例：删除集群会把它们全部删掉；集群存在期间，其他实例不能使用这些名字。
+- `limactl` 的报错按英文原文显示，方便搜索。
+
+## 开发
+
+开发模式，前端和 Go 后端的改动都会热重载：
+
+```bash
+wails3 dev
+```
+
+构建可执行文件到 `bin/lima-desktop`：
+
+```bash
+wails3 build
+```
+
+`main.go` 通过 `go:embed` 嵌入 `frontend/dist`，这个目录不在版本库里。新克隆的仓库要先执行一次 `wails3 build`（它会生成 bindings 并打包前端），之后才能对根目录的包或 `./...` 使用 `go build`、`go vet`、`go test`。`internal/` 下的包不依赖它。
+
+`frontend/bindings/` 是 Wails 根据 Go 服务生成的。改了服务的方法或类型后要重新生成（`wails3 build` 会做这件事）并一起提交。
+
+### 目录结构
+
+| 路径 | 内容 |
+|---|---|
+| `main.go` | 应用入口：注册服务、创建窗口 |
+| `internal/lima/` | 对 `limactl` 的封装，是访问 Lima 的唯一入口 |
+| `internal/service/` | 提供给前端的服务：实例、集群、终端、磁盘、网络、诊断 |
+| `frontend/src/pages/` | 界面的各个页面 |
+| `frontend/src/i18n/` | 文案表（`zh.tsx` 定义结构，`en.tsx` 必须与它的键一致） |
+| `frontend/e2e/` | 界面端到端测试和它们使用的假 `limactl` |
+| `build/` | Wails 的构建配置、打包文件和应用图标 |
+
+## 测试
+
+单元测试使用假的 `limactl`，不接触任何虚拟机：
+
+```bash
+go test -race ./internal/...
+```
+
+界面端到端测试（Playwright）在无头 Chromium 里驱动 server 模式的应用，背后同样是假的 `limactl`。第一次运行前先下载 Chromium：
+
+```bash
+(cd frontend && npm run e2e:install)
+```
+
+```bash
+wails3 task test:e2e:ui
+```
+
+针对真实 `limactl` 的端到端测试会真的创建、启动、操作并删除一台虚拟机（镜像已缓存时约一分钟）。全部发生在 `/tmp` 下临时的 `LIMA_HOME` 里，不会碰已有的实例：
+
+```bash
+wails3 task test:e2e
+```
+
+加上 `K8S=true` 还会搭一个真实的 kubeadm 集群，耗时明显更长。`IMAGE_REPOSITORY` 指定 Kubernetes 核心镜像的仓库：
+
+```bash
+wails3 task test:e2e K8S=true IMAGE_REPOSITORY=registry.cn-hangzhou.aliyuncs.com/google_containers
+```
+
+这类测试如果被中途杀掉，临时的 `LIMA_HOME` 会留下来；`internal/service/e2e_test.go` 开头的注释说明了怎样清理。
+
+## 参与贡献
+
+欢迎提 issue 和 pull request。提交 pull request 之前请：
+
+- 运行 `gofmt`、`go vet ./...`、单元测试和 `wails3 task test:e2e:ui`；
+- 改了 Go 服务的话，重新生成并提交 `frontend/bindings/`；
+- 新增的界面文案同时写进 `frontend/src/i18n/zh.tsx` 和 `en.tsx`；
+- 提交信息遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/)。
+
+## 许可证
+
+[MIT](LICENSE)
+
+## 致谢
+
+Lima Desktop 建立在 [Lima](https://github.com/lima-vm/lima)、[Wails](https://github.com/wailsapp/wails)、[shadcn/ui](https://ui.shadcn.com/) 和 [xterm.js](https://xtermjs.org/) 之上。
+
+本项目是独立项目，与 Lima 项目没有隶属或背书关系。
