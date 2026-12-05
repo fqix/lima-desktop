@@ -43,12 +43,33 @@ Lima Desktop 是 `limactl` 的图形界面：实例的状态一眼可见，创�
 
 ## 运行环境
 
-- macOS。目前只在 Apple 芯片的 macOS 上开发和测试过。
+- 以 macOS 为主，目前只在 Apple 芯片的 macOS 上开发和测试过。
+- Linux 和 Windows 的安装包也会构建，但还没有测试过。Lima 在 Windows 上本身还是实验性的，内嵌终端和"在系统终端中打开"在 Windows 上不可用。
 - [Lima](https://lima-vm.io/docs/installation/)，例如 `brew install lima`。在 Lima 2.3.0 上测试。应用会在 `PATH` 和常见的安装位置（如 `/opt/homebrew/bin`、`/usr/local/bin`）查找 `limactl`。
 
 ## 安装
 
-目前还没有预编译的发行包，需要从源码构建。准备好 Xcode 命令行工具（`xcode-select --install`）、Go（版本见 `go.mod`）、Node.js 22，以及与 `go.mod` 里 Wails 版本一致的 `wails3` 命令行：
+### 下载
+
+各平台的安装包附在 [Releases 页面](https://github.com/fqix/lima-desktop/releases) 的每个版本下：
+
+| 平台 | 文件 |
+|---|---|
+| macOS，Apple 芯片 / Intel | `lima-desktop-<版本>-macos-arm64.dmg` / `-macos-amd64.dmg` |
+| Linux，amd64 / arm64 | `.AppImage`、`.deb`、`.rpm` 和 `.pkg.tar.zst` |
+| Windows，amd64 | `lima-desktop-<版本>-windows-amd64-installer.exe` |
+
+同一个版本下的 `SHA256SUMS` 列出了每个文件的校验和。
+
+macOS 的安装包只做了临时签名，没有经过公证，所以第一次打开会被系统拦下。在 **系统设置 → 隐私与安全性** 里放行，或者把应用拷到 `/Applications` 后去掉隔离属性：
+
+```bash
+xattr -dr com.apple.quarantine /Applications/lima-desktop.app
+```
+
+### 从源码构建
+
+在 macOS 上准备好 Xcode 命令行工具（`xcode-select --install`）、Go（版本见 `go.mod`）、Node.js 22，以及与 `go.mod` 里 Wails 版本一致的 `wails3` 命令行：
 
 ```bash
 go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
@@ -94,6 +115,12 @@ wails3 build
 `main.go` 通过 `go:embed` 嵌入 `frontend/dist`，这个目录不在版本库里。新克隆的仓库要先执行一次 `wails3 build`（它会生成 bindings 并打包前端），之后才能对根目录的包或 `./...` 使用 `go build`、`go vet`、`go test`。`internal/` 下的包不依赖它。
 
 `frontend/bindings/` 是 Wails 根据 Go 服务生成的。改了服务的方法或类型后要重新生成（`wails3 build` 会做这件事）并一起提交。
+
+### 发布
+
+推送 `v0.2.0` 这样的标签会触发[发布工作流](.github/workflows/release.yml)：它以标签作为版本号，为 macOS、Linux 和 Windows 打包，并创建一个带有安装包和校验和的草稿 Release。检查安装包没问题后，在 GitHub 上把草稿发布出去。也可以在 Actions 页面手动触发这个工作流，只试跑打包、不创建 Release。
+
+安装包的版本号、包标识等元数据来自 `build/config.yml`；`build/` 下各平台的文件由 `wails3 task update:build-assets` 根据它生成。
 
 ### 目录结构
 

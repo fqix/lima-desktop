@@ -6,3 +6,8 @@ frontend/node_modules
 frontend/e2e/.tmp
 frontend/test-results
 frontend/playwright-report
+# 在 Linux 上打包时生成的中间文件
+build/linux/lima-desktop.desktop
+build/linux/appimage/build
+build/linux/appimage/lima-desktop
+build/linux/appimage/lima-desktop.png
