@@ -49,9 +49,37 @@ The app keeps no VM state of its own. Everything goes through the `limactl` on y
 
 ## Installation
 
+### One-line install
+
+macOS and Linux:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/fqix/lima-desktop/main/scripts/install.sh | sh
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/fqix/lima-desktop/main/scripts/install.ps1 | iex
+```
+
+The scripts download the package for your platform from the latest release, check it against `SHA256SUMS` and install it:
+
+- **macOS** – the app is copied to `/Applications`. Installed this way, macOS does not block the first launch.
+- **Linux** – the `.deb`, `.rpm` or `.pkg.tar.zst` is installed with `apt-get`, `dnf` / `yum` / `zypper` or `pacman`, which asks for `sudo`. On other distributions the AppImage is put into `~/.local/bin`.
+- **Windows** – the installer runs silently; Windows asks for administrator rights.
+
+Run the same command again to upgrade. To install a particular version, set `LIMA_DESKTOP_VERSION`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/fqix/lima-desktop/main/scripts/install.sh | LIMA_DESKTOP_VERSION=v0.1.0 sh
+```
+
+The other options are listed at the top of [`scripts/install.sh`](scripts/install.sh) and [`scripts/install.ps1`](scripts/install.ps1). If you would rather read a script before running it, download it first and run the file.
+
 ### Download
 
-Packages are attached to each release on the [releases page](https://github.com/fqix/lima-desktop/releases):
+To install by hand instead, take a package from the [releases page](https://github.com/fqix/lima-desktop/releases):
 
 | Platform | Files |
 |---|---|
@@ -156,6 +184,7 @@ The version, bundle identifier and other metadata of the packages come from `bui
 | `frontend/src/i18n/` | Message tables (`zh.tsx` defines the structure, `en.tsx` must match its keys) |
 | `frontend/e2e/` | UI end-to-end tests and the fake `limactl` they run against |
 | `build/` | Wails build configuration, packaging files and the app icon |
+| `scripts/` | The install scripts |
 
 ## Testing
 

@@ -1,0 +1,152 @@
+name: Install scripts
+
+# Runs scripts/install.sh and scripts/install.ps1 for real on every platform they support.
+# The scripts install the latest published release, so this checks the scripts, not the code
+# of the commit; it only needs to run when the scripts change.
+on:
+  push:
+    branches: [main]
+    paths:
+      - scripts/**
+      - .github/workflows/install-scripts.yml
+  pull_request:
+    paths:
+      - scripts/**
+      - .github/workflows/install-scripts.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      # The script is meant for plain sh, which on Debian and Ubuntu is dash.
+      - name: shellcheck
+        run: shellcheck --shell=sh scripts/install.sh
+
+      - name: Syntax check with dash
+        run: dash -n scripts/install.sh
+
+  unix:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macOS (dmg), runner: macos-latest, format: "" }
+          - { name: Linux amd64 (deb), runner: ubuntu-24.04, format: deb }
+          - { name: Linux arm64 (deb), runner: ubuntu-24.04-arm, format: deb }
+          - { name: Linux amd64 (AppImage), runner: ubuntu-24.04, format: appimage }
+    steps:
+      - uses: actions/checkout@v7
+
+      # The package lists on the runner image can be out of date, and apt needs them to find
+      # the dependencies of the package.
+      - name: Refresh the package lists
+        if: matrix.format == 'deb'
+        run: sudo apt-get update
+
+      - name: Run install.sh
+        env:
+          LIMA_DESKTOP_FORMAT: ${{ matrix.format }}
+        run: sh scripts/install.sh
+
+      - name: Check the installation
+        env:
+          FORMAT: ${{ matrix.format }}
+        run: |
+          case "$RUNNER_OS-$FORMAT" in
+            macOS-*)
+              test -x /Applications/lima-desktop.app/Contents/MacOS/lima-desktop
+              codesign --verify --deep --strict /Applications/lima-desktop.app
+              /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" /Applications/lima-desktop.app/Contents/Info.plist
+              ;;
+            Linux-deb)
+              dpkg -s lima-desktop | grep -E '^(Status|Version|Architecture):'
+              test -x /usr/local/bin/lima-desktop
+              ;;
+            Linux-appimage)
+              test -x "$HOME/.local/bin/lima-desktop"
+              file "$HOME/.local/bin/lima-desktop"
+              ;;
+            *)
+              echo "::error::no check for $RUNNER_OS-$FORMAT"
+              exit 1
+              ;;
+          esac
+
+      # Installing over an existing installation is the upgrade path.
+      - name: Run install.sh again
+        env:
+          LIMA_DESKTOP_FORMAT: ${{ matrix.format }}
+        run: sh scripts/install.sh
+
+  # Distributions that have no hosted runner are tested in their container images, as root.
+  containers:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Fedora (rpm)
+            image: fedora:latest
+            prepare: "true"
+            check: rpm -q lima-desktop
+          # pacman needs its package databases to resolve the dependencies; the image ships without them.
+          - name: Arch Linux (pkg.tar.zst)
+            image: archlinux:latest
+            prepare: pacman -Sy --noconfirm
+            check: pacman -Q lima-desktop
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Run install.sh in ${{ matrix.image }}
+        env:
+          IMAGE: ${{ matrix.image }}
+          PREPARE: ${{ matrix.prepare }}
+          CHECK: ${{ matrix.check }}
+        run: |
+          docker run --rm -v "$PWD/scripts:/scripts:ro" "$IMAGE" sh -ec "
+            $PREPARE
+            sh /scripts/install.sh
+            $CHECK
+            test -x /usr/local/bin/lima-desktop
+          "
+
+  windows:
+    name: Windows (installer)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      # Piped into Invoke-Expression, the way the README tells people to run it. Windows
+      # PowerShell 5.1 is what a fresh Windows has; PowerShell 7 is what many people use.
+      - name: Run install.ps1 (Windows PowerShell 5.1)
+        shell: powershell
+        run: Get-Content -Raw scripts/install.ps1 | Invoke-Expression
+
+      - name: Check the installation
+        shell: pwsh
+        run: |
+          $roots = @("$env:ProgramFiles\fqix", "$env:LOCALAPPDATA\Programs") | Where-Object { Test-Path $_ }
+          $exe = Get-ChildItem -Path $roots -Recurse -Filter lima-desktop.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { throw 'lima-desktop.exe was not found after running the installer' }
+          Write-Host "installed: $($exe.FullName) ($($exe.VersionInfo.ProductVersion))"
+
+      - name: Run install.ps1 again (PowerShell 7)
+        shell: pwsh
+        run: Get-Content -Raw scripts/install.ps1 | Invoke-Expression
