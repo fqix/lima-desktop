@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lima:
+    name: limactl 封装层（Linux）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: 检查格式
+        run: |
+          unformatted=$(gofmt -l main.go internal)
+          if [ -n "$unformatted" ]; then
+            echo "以下文件没有经过 gofmt："
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./internal/lima/...
+
+      - name: go test
+        run: go test -race -count=1 ./internal/lima/...
+
+  # 完整的应用只能在 macOS 上构建：Wails 在 Linux 上需要 GTK4 / WebKitGTK，
+  # 而本项目面向的就是 macOS 上的 Lima。
+  app:
+    name: 构建与测试（macOS）
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # wails3 命令行的版本跟 go.mod 里的 Wails 保持一致，避免生成的 bindings 对不上。
+      - name: 安装 wails3
+        run: |
+          version=$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)
+          echo "installing wails3 ${version}"
+          go install "github.com/wailsapp/wails/v3/cmd/wails3@${version}"
+
+      # 严格按 package-lock.json 安装；后面的 wails3 build 发现依赖已就绪就不会再改它。
+      - name: 安装前端依赖
+        working-directory: frontend
+        run: npm ci
+
+      # 依次执行：go mod tidy、生成 bindings、tsc 类型检查、vite 打包、go build。
+      # main.go 通过 go:embed 嵌入 frontend/dist，所以 vet 和 test 必须排在这一步之后。
+      - name: 构建
+        run: wails3 build
+
+      # bindings 是生成后提交进仓库的；改了 Go 接口却没重新生成，这里会失败。
+      - name: 生成文件与源码一致
+        run: |
+          if ! git diff --exit-code -- frontend/bindings go.mod go.sum; then
+            echo "::error::frontend/bindings 或 go.mod / go.sum 与源码不一致，请在本地执行 wails3 build 后提交"
+            exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test
+        run: go test -race -count=1 ./...
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v7
+        with:
+          name: lima-desktop-macos-${{ runner.arch }}
+          path: bin/lima-desktop
+          if-no-files-found: error
+          retention-days: 14
