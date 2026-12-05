@@ -76,7 +76,7 @@ tasks:
       so the homepage of the deb / rpm packages is pointed back at this project afterwards.
     cmds:
       - task: common:update:build-assets
-      # 写成块标量：命令里有冒号加空格，直接写在一行里会被 YAML 当成映射。
+      # A block scalar: the command contains ": ", which YAML would read as a mapping on a single line.
       - |
         sed -i.bak -E 's#^homepage: .*#homepage: "https://github.com/fqix/lima-desktop"#' build/linux/nfpm/nfpm.yaml
         rm -f build/linux/nfpm/nfpm.yaml.bak

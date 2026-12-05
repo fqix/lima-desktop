@@ -1,7 +1,9 @@
 name: Release
 
-# 推送 v1.2.3 这样的标签时，为各个平台打包并创建一个草稿 Release；检查无误后在 GitHub 上手动发布。
-# 也可以在 Actions 页面手动触发，用来试跑打包：这时只保留工作流产物，不创建 Release。
+# Pushing a tag such as v1.2.3 packages the app for every platform and creates a draft
+# release; review it and publish it by hand on GitHub.
+# The workflow can also be started from the Actions tab to try the packaging: that keeps
+# the packages as workflow artifacts and creates no release.
 on:
   push:
     tags: ["v*"]
@@ -15,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # deb / rpm 的 maintainer 取自这两个变量（见 build/linux/nfpm/nfpm.yaml）。
+  # The maintainer of the deb / rpm packages comes from these (see build/linux/nfpm/nfpm.yaml).
   GIT_COMMITTER_NAME: ${{ github.repository_owner }}
   GIT_COMMITTER_EMAIL: ${{ github.repository_owner }}@users.noreply.github.com
 
@@ -24,15 +26,16 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
     strategy:
-      # 一个平台失败不影响其他平台出包，方便一次看全问题。
+      # One platform failing must not stop the others, so that a single run shows every problem.
       fail-fast: false
       matrix:
         include:
-          # macOS 的两种架构都在 Apple 芯片的机器上构建：clang 可以直接交叉编译出 x86_64。
+          # Both macOS architectures are built on Apple silicon: clang cross-compiles to x86_64.
           - { name: macOS arm64, runner: macos-latest, os: darwin, arch: arm64 }
           - { name: macOS amd64, runner: macos-latest, os: darwin, arch: amd64 }
-          # Linux 用各自架构的机器原生构建。固定 24.04：ubuntu-latest 指向哪个版本会变，
-          # 而在较旧的系统上构建，产物才能在更多发行版上运行。
+          # Linux is built natively on a runner of each architecture. Pinned to 24.04: what
+          # ubuntu-latest points to changes over time, and building on an older system keeps
+          # the packages usable on more distributions.
           - { name: Linux amd64, runner: ubuntu-24.04, os: linux, arch: amd64 }
           - { name: Linux arm64, runner: ubuntu-24.04-arm, os: linux, arch: arm64 }
           - { name: Windows amd64, runner: windows-latest, os: windows, arch: amd64 }
@@ -52,38 +55,39 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
-      # Wails 在 Linux 上默认用 GTK 4 和 WebKitGTK 6.0（cgo，通过 pkg-config 查找）。
-      - name: 安装 Linux 构建依赖
+      # On Linux, Wails uses GTK 4 and WebKitGTK 6.0 by default (cgo, located through pkg-config).
+      - name: Install Linux build dependencies
         if: matrix.os == 'linux'
         run: |
           sudo apt-get update
-          # librsvg2-dev：打 AppImage 时 GTK 插件靠它找到并带上 SVG 图标的加载器。
+          # librsvg2-dev: lets the GTK plugin find and bundle the SVG icon loader into the AppImage.
           sudo apt-get install -y --no-install-recommends build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev librsvg2-dev
 
-      # windows-latest（Windows Server 2025）的镜像没有预装 NSIS。
-      - name: 安装 NSIS
+      # The windows-latest image (Windows Server 2025) does not ship NSIS.
+      - name: Install NSIS
         if: matrix.os == 'windows'
         run: |
           choco install nsis -y --no-progress
           echo "C:\Program Files (x86)\NSIS" >> "$GITHUB_PATH"
 
-      # wails3 命令行的版本跟 go.mod 里的 Wails 保持一致，避免生成的 bindings 对不上。
-      - name: 安装 wails3
+      # Keep the wails3 CLI at the Wails version in go.mod, so that the generated bindings match.
+      - name: Install wails3
         run: |
           version=$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)
           echo "installing wails3 ${version}"
           go install "github.com/wailsapp/wails/v3/cmd/wails3@${version}"
 
-      # 版本号以标签为准：写进 build/config.yml，再让 Wails 重新生成各平台的资源文件
-      #（Info.plist、Windows 的版本信息、deb / rpm 的版本）。手动触发时沿用仓库里的版本号。
-      - name: 确定版本号
+      # The tag decides the version: write it to build/config.yml and let Wails regenerate the
+      # platform files (Info.plist, the Windows version info, the deb / rpm version). A manual
+      # run keeps the version that is in the repository.
+      - name: Determine the version
         id: version
         run: |
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
             version="${GITHUB_REF_NAME#v}"
-            # Info.plist 和 Windows 的版本信息只接受纯数字的三段版本号。
+            # Info.plist and the Windows version info only accept a plain numeric x.y.z version.
             if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo "::error::标签 ${GITHUB_REF_NAME} 不是 v1.2.3 这样的形式"
+              echo "::error::Tag ${GITHUB_REF_NAME} is not of the form v1.2.3"
               exit 1
             fi
             label="$version"
@@ -92,7 +96,7 @@ jobs:
             label="${version}-dev.${GITHUB_SHA::7}"
           fi
           if [[ -z "$version" ]]; then
-            echo "::error::没能从 build/config.yml 读到版本号"
+            echo "::error::Could not read the version from build/config.yml"
             exit 1
           fi
           sed -i.bak -E "s/^(  version: )\"[^\"]*\"/\1\"${version}\"/" build/config.yml
@@ -102,38 +106,40 @@ jobs:
           echo "label=${label}" >> "$GITHUB_OUTPUT"
           echo "packaging version ${version} (files are labelled ${label})"
 
-      # 严格按 package-lock.json 安装；后面的打包任务发现依赖已就绪就不会再改它。
-      - name: 安装前端依赖
+      # Install exactly what package-lock.json says; the packaging tasks then find the
+      # dependencies in place and leave the lock file alone.
+      - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
 
-      # 产物：bin/lima-desktop.dmg（已做临时签名，没有开发者证书和公证）。
-      - name: 打包（macOS）
+      # Produces bin/lima-desktop.dmg (signed ad hoc; no Developer ID, not notarized).
+      - name: Package (macOS)
         if: matrix.os == 'darwin'
         run: wails3 task darwin:package:dmg ARCH=${{ matrix.arch }}
 
-      # 产物：bin 下的 AppImage、lima-desktop.deb、lima-desktop.rpm 和 lima-desktop.pkg.tar.zst。
-      # nfpm.yaml 里包的架构取自 GOARCH，不设的话 arm64 的包会被标成 amd64。
-      - name: 打包（Linux）
+      # Produces the AppImage, lima-desktop.deb, lima-desktop.rpm and lima-desktop.pkg.tar.zst in bin.
+      # nfpm.yaml takes the package architecture from GOARCH; without it the arm64 packages
+      # would be labelled amd64.
+      - name: Package (Linux)
         if: matrix.os == 'linux'
         env:
           GOARCH: ${{ matrix.arch }}
         run: wails3 task linux:package
 
-      # 产物：bin/lima-desktop-amd64-installer.exe（NSIS 安装包，未签名）。
-      - name: 打包（Windows）
+      # Produces bin/lima-desktop-amd64-installer.exe (NSIS installer, unsigned).
+      - name: Package (Windows)
         if: matrix.os == 'windows'
         run: wails3 task windows:package ARCH=${{ matrix.arch }}
 
-      # 统一成 lima-desktop-<版本>-<系统>-<架构>.<后缀> 的文件名；缺了任何一个都算失败。
-      - name: 整理产物
+      # Rename everything to lima-desktop-<version>-<os>-<arch>.<ext>; a missing file fails the job.
+      - name: Collect the packages
         env:
           LABEL: ${{ steps.version.outputs.label }}
           TARGET_OS: ${{ matrix.os }}
           TARGET_ARCH: ${{ matrix.arch }}
         run: |
           mkdir -p dist
-          collect() { # collect <bin 下的文件名或通配符> <目标后缀>
+          collect() { # collect <file name or glob under bin> <target suffix>
             local matches=() file
             shopt -s nullglob
             for file in bin/$1; do
@@ -143,7 +149,7 @@ jobs:
             done
             shopt -u nullglob
             if [[ ${#matches[@]} -ne 1 ]]; then
-              echo "::error::bin/$1 应该正好匹配一个文件，实际匹配到 ${#matches[@]} 个"
+              echo "::error::bin/$1 should match exactly one file, but matched ${#matches[@]}"
               ls -la bin
               exit 1
             fi
@@ -165,7 +171,7 @@ jobs:
           esac
           ls -la dist
 
-      - name: 上传产物
+      - name: Upload the packages
         uses: actions/upload-artifact@v7
         with:
           name: package-${{ matrix.os }}-${{ matrix.arch }}
@@ -174,30 +180,31 @@ jobs:
           retention-days: 14
 
   release:
-    name: 创建草稿 Release
-    # 只有推送标签时才创建；任何一个平台打包失败就不创建。
+    name: Create draft release
+    # Only for tags, and only when every platform has been packaged successfully.
     if: github.ref_type == 'tag'
     needs: package
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - name: 下载全部产物
+      - name: Download all packages
         uses: actions/download-artifact@v8
         with:
           pattern: package-*
           path: dist
           merge-multiple: true
 
-      - name: 生成校验和
+      - name: Generate checksums
         working-directory: dist
         run: |
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
 
-      # 草稿不会通知任何人，也不会出现在公开的 Release 列表里；确认安装包没问题后在网页上点发布。
-      # 同一个标签重跑时 Release 已经存在，这时只替换里面的安装包。
-      - name: 创建草稿 Release
+      # A draft notifies nobody and is not listed publicly; publish it from the web page once
+      # the packages have been checked. When the workflow is re-run for the same tag the release
+      # already exists, and only its files are replaced.
+      - name: Create draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

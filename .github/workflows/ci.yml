@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   lima:
-    name: limactl 封装层（Linux）
+    name: limactl wrapper (Linux)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -23,11 +23,11 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: 检查格式
+      - name: Check formatting
         run: |
           unformatted=$(gofmt -l main.go internal)
           if [ -n "$unformatted" ]; then
-            echo "以下文件没有经过 gofmt："
+            echo "These files are not gofmt-formatted:"
             echo "$unformatted"
             exit 1
           fi
@@ -38,10 +38,10 @@ jobs:
       - name: go test
         run: go test -race -count=1 ./internal/lima/...
 
-  # 完整的应用只能在 macOS 上构建：Wails 在 Linux 上需要 GTK4 / WebKitGTK，
-  # 而本项目面向的就是 macOS 上的 Lima。
+  # The whole app is built and tested on macOS, the platform it is developed for. On Linux,
+  # Wails needs GTK 4 and WebKitGTK; that build is exercised by the release workflow.
   app:
-    name: 构建与测试（macOS）
+    name: Build and test (macOS)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -56,28 +56,31 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
-      # wails3 命令行的版本跟 go.mod 里的 Wails 保持一致，避免生成的 bindings 对不上。
-      - name: 安装 wails3
+      # Keep the wails3 CLI at the Wails version in go.mod, so that the generated bindings match.
+      - name: Install wails3
         run: |
           version=$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)
           echo "installing wails3 ${version}"
           go install "github.com/wailsapp/wails/v3/cmd/wails3@${version}"
 
-      # 严格按 package-lock.json 安装；后面的 wails3 build 发现依赖已就绪就不会再改它。
-      - name: 安装前端依赖
+      # Install exactly what package-lock.json says; wails3 build then finds the dependencies
+      # in place and leaves the lock file alone.
+      - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
 
-      # 依次执行：go mod tidy、生成 bindings、tsc 类型检查、vite 打包、go build。
-      # main.go 通过 go:embed 嵌入 frontend/dist，所以 vet 和 test 必须排在这一步之后。
-      - name: 构建
+      # Runs, in order: go mod tidy, bindings generation, the tsc type check, the vite bundle
+      # and go build. main.go embeds frontend/dist through go:embed, so vet and test have to
+      # come after this step.
+      - name: Build
         run: wails3 build
 
-      # bindings 是生成后提交进仓库的；改了 Go 接口却没重新生成，这里会失败。
-      - name: 生成文件与源码一致
+      # The bindings are generated and committed; changing a Go service without regenerating
+      # them fails here.
+      - name: Generated files match the sources
         run: |
           if ! git diff --exit-code -- frontend/bindings go.mod go.sum; then
-            echo "::error::frontend/bindings 或 go.mod / go.sum 与源码不一致，请在本地执行 wails3 build 后提交"
+            echo "::error::frontend/bindings or go.mod / go.sum are out of date; run wails3 build locally and commit the result"
             exit 1
           fi
 
@@ -87,7 +90,7 @@ jobs:
       - name: go test
         run: go test -race -count=1 ./...
 
-      - name: 上传构建产物
+      - name: Upload the binary
         uses: actions/upload-artifact@v7
         with:
           name: lima-desktop-macos-${{ runner.arch }}
