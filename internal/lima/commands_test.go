@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -414,6 +415,9 @@ func TestValidateReportsFailure(t *testing.T) {
 
 // prune、copy 这类命令把结果写在日志（标准错误）里，要一并返回给界面。
 func TestRunCombinedReturnsStderrOnSuccess(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake limactl is a shell script")
+	}
 	dir := t.TempDir()
 	bin := dir + "/limactl"
 	script := "#!/bin/sh\necho 'INFO[0000] Pruning \"/cache/x\"' >&2\necho done\n"

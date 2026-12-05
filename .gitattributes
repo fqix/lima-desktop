@@ -1,0 +1,5 @@
+# Check text files out with LF on every platform. Git for Windows converts to CRLF by default,
+# which breaks the shell scripts and the tests that compare file contents byte for byte.
+* text=auto eol=lf
+# Windows batch files keep whatever line endings they were committed with.
+*.bat -text

@@ -4,6 +4,7 @@ package limatest
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -72,8 +73,12 @@ type Fake struct {
 }
 
 // New 在临时目录里生成假 limactl，测试结束后自动清理。
+// 假 limactl 是 shell 脚本，Windows 上执行不了，用到它的测试在那里跳过。
 func New(t testing.TB) *Fake {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake limactl is a shell script and cannot run on Windows")
+	}
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "limactl"), []byte(script), 0o755); err != nil {
 		t.Fatalf("write fake limactl: %v", err)

@@ -38,11 +38,22 @@ jobs:
       - name: go test
         run: go test -race -count=1 ./internal/lima/...
 
-  # The whole app is built and tested on macOS, the platform it is developed for. On Linux,
-  # Wails needs GTK 4 and WebKitGTK; that build is exercised by the release workflow.
+  # The whole app is built and tested on every platform it is packaged for, so that a change
+  # which breaks one of them shows up here and not only when a release is cut.
   app:
-    name: Build and test (macOS)
-    runs-on: macos-latest
+    name: Build and test (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      # One platform failing must not hide the result of the others.
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macOS, runner: macos-latest }
+          - { name: Linux, runner: ubuntu-24.04 }
+          - { name: Windows, runner: windows-latest }
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
 
@@ -55,6 +66,13 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+
+      # On Linux, Wails uses GTK 4 and WebKitGTK 6.0 (cgo, located through pkg-config).
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
 
       # Keep the wails3 CLI at the Wails version in go.mod, so that the generated bindings match.
       - name: Install wails3
@@ -76,8 +94,9 @@ jobs:
         run: wails3 build
 
       # The bindings are generated and committed; changing a Go service without regenerating
-      # them fails here.
+      # them fails here. Checked on one platform only: the generated files are the same everywhere.
       - name: Generated files match the sources
+        if: runner.os == 'macOS'
         run: |
           if ! git diff --exit-code -- frontend/bindings go.mod go.sum; then
             echo "::error::frontend/bindings or go.mod / go.sum are out of date; run wails3 build locally and commit the result"
@@ -87,10 +106,41 @@ jobs:
       - name: go vet
         run: go vet ./...
 
+      # The fake limactl the tests run against is a shell script, so on Windows the tests that
+      # need it are skipped; what runs there is the platform-specific logic (paths, archives).
+      # No race detector on Windows: it needs a C toolchain, which nothing else in the Windows
+      # build depends on.
       - name: go test
-        run: go test -race -count=1 ./...
+        run: go test ${{ runner.os != 'Windows' && '-race' || '' }} -count=1 ./...
+
+      # UI end-to-end tests: headless Chromium against the server build of the app, backed by
+      # the fake limactl. Not on Windows, where that shell script cannot run.
+      - name: Install Chromium for the UI tests
+        if: runner.os != 'Windows'
+        working-directory: frontend
+        run: npx playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
+
+      - name: UI end-to-end tests
+        if: runner.os != 'Windows'
+        run: wails3 task test:e2e:ui
+
+      # What the UI looked like when a test failed, and what the app logged.
+      - name: Upload the UI test report
+        if: failure() && runner.os != 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ui-test-report-${{ matrix.name }}
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+            frontend/e2e/.tmp/server.log
+            frontend/e2e/.tmp-install/server.log
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 14
 
       - name: Upload the binary
+        if: runner.os == 'macOS'
         uses: actions/upload-artifact@v7
         with:
           name: lima-desktop-macos-${{ runner.arch }}

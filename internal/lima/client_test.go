@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -121,6 +122,9 @@ func TestValidateName(t *testing.T) {
 }
 
 func TestBuildEnv(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses Unix paths and the Unix PATH separator; see TestBuildEnvOnWindows")
+	}
 	env := buildEnv([]string{"HOME=/home/u", "PATH=/usr/bin:/custom/bin", "LANG=C"}, "/opt/lima/bin")
 
 	var path string
