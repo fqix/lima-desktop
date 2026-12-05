@@ -1,0 +1,97 @@
+# 界面端到端测试用的 k8s 模板：只保留 Lima 2.3.0 k8s.yaml 里应用会读取或改写的部分
+# （containerd 配置、kubeadm 拉镜像与初始化、flannel 安装步骤、启动检查和 param 段）。
+minimumLimaVersion: 2.0.0
+
+base: template:_images/ubuntu-lts
+
+mounts: []
+containerd:
+  system: true
+  user: false
+provision:
+- mode: system
+  script: |
+    #!/bin/bash
+    set -eux -o pipefail
+    cat <<EOF >/etc/containerd/conf.d/k8s.toml
+    version = 2
+    [plugins]
+      [plugins."io.containerd.grpc.v1.cri"]
+        sandbox_image = "$(kubeadm config images list | grep pause | sort -r | head -n1)"
+    {{- if .Param.mirror }}
+        [plugins."io.containerd.grpc.v1.cri".registry]
+          config_path = "/etc/containerd/certs.d"
+    {{- end}}
+      [plugins."io.containerd.cri.v1.runtime".cni]
+        bin_dirs = ["/usr/local/libexec/cni","/opt/cni/bin"]
+    EOF
+    {{if .Param.mirror }}
+    mkdir -p /etc/containerd/certs.d/_default
+    cat <<EOF >/etc/containerd/certs.d/_default/hosts.toml
+    [host."{{.Param.mirror}}"]
+      capabilities = ["pull", "resolve"]
+    EOF
+    {{end}}
+    systemctl restart containerd
+- mode: system
+  script: |
+    #!/bin/bash
+    set -eux -o pipefail
+    export KUBECONFIG=/etc/kubernetes/admin.conf
+    {{if not ( and .Param.url .Param.token )}}
+    VERSION="{{.Param.version}}"
+    kubeadm config images list --kubernetes-version="${VERSION}"
+    kubeadm config images pull --kubernetes-version="${VERSION}" --cri-socket=unix:///run/containerd/containerd.sock
+    systemctl start kubelet
+    cat <<EOF >/etc/kubeadm-config.yaml
+    kind: ClusterConfiguration
+    apiVersion: kubeadm.k8s.io/v1beta4
+    kubernetesVersion: "${VERSION}"
+    apiServer:
+      certSANs:
+      - "127.0.0.1"
+    EOF
+    kubeadm init --config /etc/kubeadm-config.yaml
+    {{else}}
+    kubeadm join --config /etc/kubeadm-config.yaml
+    {{end}}
+
+    {{if not ( and .Param.url .Param.token )}}
+    # Installing a Pod network add-on
+    {{if eq .Param.flannelVersion "latest" }}
+    kubectl apply -f https://github.com/flannel-io/flannel/releases/latest/download/kube-flannel.yml
+    {{else}}
+    kubectl apply -f https://github.com/flannel-io/flannel/releases/download/{{.Param.flannelVersion}}/kube-flannel.yml
+    {{end}}
+    # Control plane node isolation
+    kubectl taint nodes --all node-role.kubernetes.io/control-plane-
+    {{end}}
+probes:
+- description: "kubernetes images to be pulled"
+  script: |
+    #!/bin/bash
+    set -eux -o pipefail
+    {{if not ( and .Param.url .Param.token )}}
+    if ! timeout 30s bash -c "images=\"$(kubeadm config images list)\"; until for image in \$images; do sudo ctr -n k8s.io image inspect \$image >/dev/null; done; do sleep 3; done"; then
+      echo >&2 "k8s images are not pulled yet"
+      exit 1
+    fi
+    {{end}}
+copyToHost:
+- guest: "/root/.kube/config.localhost"
+  host: "{{.Dir}}/copied-from-guest/kubeconfig.yaml"
+  skipIfMissing: true
+  deleteOnStop: true
+param:
+  # The mirror to use when pulling images from registry
+  mirror: ""
+  # The release can be either "stable" or "v1.xx" (branch)
+  release: "v1.37"
+  # The k8s version can be either "stable" or "v1.xx.y"
+  version: "stable"
+  # The flannel version is either "latest" or "v0.xx.y"
+  flannelVersion: "v0.28.9"
+  # The control plane to join, as printed by `kubeadm token create --print-join-command`:
+  url: ""
+  token: ""
+  discoveryTokenCaCertHash: ""

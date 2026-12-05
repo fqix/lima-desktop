@@ -1,0 +1,177 @@
+#!/bin/sh
+# 带状态的假 limactl：界面端到端测试用它代替真实的 Lima，不接触任何虚拟机。
+#
+# 状态都写在 $FAKE_LIMA_ROOT 下：
+#   state/<实例>.status       实例状态（Running / Stopped）
+#   state/<实例>.create.yaml  创建时从标准输入收到的模板
+#   state/events.log          `watch` 持续输出的事件
+#   state/calls.log           每次调用的参数，测试用它确认界面发出了什么命令
+#   vms/<实例>/               实例目录（lima.yaml、ha.stderr.log、kubeconfig）
+here=$(cd "$(dirname "$0")" && pwd)
+root=${FAKE_LIMA_ROOT:?FAKE_LIMA_ROOT must point to a writable directory}
+dir=$root/state
+vms=$root/vms
+# 各种"耗时操作"的停顿，让界面上的中间状态来得及出现，又不拖慢测试。
+delay=${FAKE_LIMA_DELAY:-0.3}
+mkdir -p "$dir/disks" "$dir/networks" "$dir/snapshots" "$vms"
+events="$dir/events.log"
+touch "$events"
+echo "$*" >> "$dir/calls.log"
+[ "$1" = "--tty=false" ] && shift
+
+emit() { echo "$1" >> "$events"; }
+progress() { emit "{\"instance\":\"$1\",\"event\":{\"time\":\"2026-01-01T00:00:00Z\",\"status\":{\"requirementProgress\":{\"step\":$2,\"total\":$3,\"description\":\"$4\",\"done\":$5}}}}"; }
+last() { for a in "$@"; do l=$a; done; echo "$l"; }
+flag() { n=$1; shift; for a in "$@"; do case "$a" in --$n=*) echo "${a#--$n=}";; esac; done; }
+halog() { mkdir -p "$vms/$1"; echo "{\"level\":\"$2\",\"msg\":\"$3\",\"time\":\"2026-01-01T00:00:00Z\"}" >> "$vms/$1/ha.stderr.log"; }
+boot() {
+  halog "$1" info "Starting VZ (hint: to watch the boot progress, see serialv.log)"
+  progress "$1" 1 3 "SSH connection" false; sleep "$delay"
+  progress "$1" 2 3 "User session to be ready for SSH" false; sleep "$delay"
+  progress "$1" 3 3 "Boot scripts to finish" true
+  halog "$1" info "READY. Run \`limactl shell $1\` to open the shell."
+  echo Running > "$dir/$1.status"
+  if [ -f "$dir/$1.k8scp" ]; then
+    mkdir -p "$vms/$1/copied-from-guest"
+    printf 'apiVersion: v1\nclusters:\n- cluster:\n    server: https://127.0.0.1:6443\n  name: kubernetes\n' > "$vms/$1/copied-from-guest/kubeconfig.yaml"
+  fi
+  emit "{\"instance\":\"$1\",\"event\":{\"time\":\"2026-01-01T00:00:01Z\",\"status\":{\"running\":true,\"sshLocalPort\":60022}}}"
+}
+describe() {
+  name=$1
+  status=$(cat "$dir/$name.status")
+  port=0; [ "$status" = "Running" ] && port=60022
+  prot=false; [ -f "$dir/$name.protected" ] && prot=true
+  cpus=4; [ -f "$dir/$name.cpus" ] && cpus=$(cat "$dir/$name.cpus")
+  mkdir -p "$vms/$name"
+  [ -f "$vms/$name/lima.yaml" ] || printf 'minimumLimaVersion: 2.0.0\nvmType: vz\ncpus: %s\nmemory: 2GiB\n' "$cpus" > "$vms/$name/lima.yaml"
+  printf '%s\n' "{\"name\":\"$name\",\"hostname\":\"lima-$name\",\"status\":\"$status\",\"dir\":\"$vms/$name\",\"vmType\":\"vz\",\"arch\":\"aarch64\",\"cpus\":$cpus,\"memory\":2147483648,\"disk\":10737418240,\"sshLocalPort\":$port,\"sshAddress\":\"127.0.0.1\",\"sshConfigFile\":\"$vms/$name/ssh.config\",\"protected\":$prot,\"limaVersion\":\"2.3.0\",\"hostAgentPID\":4242,\"message\":\"\",\"config\":{\"os\":\"Linux\",\"user\":{\"name\":\"me\",\"home\":\"/home/me.guest\"},\"mounts\":[{\"location\":\"~\",\"writable\":false}],\"portForwards\":[],\"networks\":[{\"lima\":\"user-v2\",\"interface\":\"lima0\",\"macAddress\":\"52:55:55:00:00:01\"}]}}"
+}
+
+case "$1" in
+  --version) echo "limactl version 2.3.0-fake" ;;
+  info)
+    t=$here/templates
+    echo "{\"version\":\"2.3.0-fake\",\"templates\":[{\"name\":\"default\",\"location\":\"$t/default.yaml\"},{\"name\":\"docker\",\"location\":\"$t/docker.yaml\"},{\"name\":\"k8s\",\"location\":\"$t/k8s.yaml\"},{\"name\":\"alpine\",\"location\":\"$t/alpine.yaml\"},{\"name\":\"ubuntu-lts\",\"location\":\"$t/ubuntu-lts.yaml\"}],\"defaultTemplate\":{\"cpus\":4,\"memory\":\"4GiB\",\"disk\":\"100GiB\"},\"vmTypes\":[\"vz\",\"qemu\"],\"hostArch\":\"aarch64\",\"hostOS\":\"darwin\",\"limaHome\":\"$root\"}"
+    ;;
+  list)
+    want=""; [ "$#" -ge 4 ] && want=$4
+    for f in "$dir"/*.status; do
+      [ -f "$f" ] || continue
+      name=$(basename "$f" .status)
+      [ -n "$want" ] && [ "$want" != "$name" ] && continue
+      describe "$name"
+    done
+    ;;
+  watch) exec tail -n 0 -F "$events" ;;
+  create)
+    name=$(flag name "$@")
+    # 模板走标准输入时（定位符是 -），留一份给测试检查。
+    if [ "$(last "$@")" = "-" ]; then cat > "$dir/$name.create.yaml"; fi
+    sleep "$delay"
+    echo Stopped > "$dir/$name.status"
+    c=$(flag cpus "$@"); [ -n "$c" ] && echo "$c" > "$dir/$name.cpus"
+    # k8s 节点里，没带加入令牌的是控制面：它启动后会导出 kubeconfig。
+    case "$*" in *template:k8s*) k8s=1 ;; *) k8s=""; [ -f "$dir/$name.create.yaml" ] && grep -q kubeadm "$dir/$name.create.yaml" && k8s=1 ;; esac
+    if [ -n "$k8s" ]; then case "$*" in *--param=token=*) ;; *) touch "$dir/$name.k8scp" ;; esac; fi
+    halog "$name" info "Created instance $name"
+    ;;
+  validate)
+    # 模板里出现 e2e-invalid 时模拟校验失败。
+    file=$(last "$@")
+    if [ -f "$file" ] && grep -q "e2e-invalid" "$file"; then echo 'FATA[0000] field `images` must be set' >&2; exit 1; fi
+    echo "INFO[0000] $file: OK" >&2
+    ;;
+  template)
+    name=${3#template:}
+    if [ -f "$here/templates/$name.yaml" ]; then cat "$here/templates/$name.yaml"; exit 0; fi
+    printf 'minimumLimaVersion: 2.0.0\nbase:\n- template:_images/ubuntu\n# from %s\n' "$3"
+    ;;
+  start)
+    name=$(last "$@")
+    boot "$name"
+    ;;
+  stop)
+    name=$(last "$@"); sleep "$delay"; echo Stopped > "$dir/$name.status"; halog "$name" info "Shutting down the host agent"
+    emit "{\"instance\":\"$name\",\"event\":{\"time\":\"2026-01-01T00:00:02Z\",\"status\":{\"exiting\":true}}}"
+    ;;
+  restart)
+    name=$(last "$@"); sleep "$delay"; echo Stopped > "$dir/$name.status"
+    emit "{\"instance\":\"$name\",\"event\":{\"time\":\"2026-01-01T00:00:02Z\",\"status\":{\"exiting\":true}}}"
+    boot "$name"
+    ;;
+  delete) name=$(last "$@"); sleep "$delay"; rm -f "$dir/$name".*; rm -rf "$vms/$name" ;;
+  protect) touch "$dir/$2.protected" ;;
+  unprotect) rm -f "$dir/$2.protected" ;;
+  clone) sleep "$delay"; echo Stopped > "$dir/$3.status" ;;
+  rename) mv "$dir/$2.status" "$dir/$3.status" ;;
+  factory-reset) sleep "$delay" ;;
+  autostart) ;;
+  edit) name=$(last "$@"); c=$(flag cpus "$@"); [ -n "$c" ] && echo "$c" > "$dir/$name.cpus" ;;
+  tunnel) printf 'Set the SOCKS proxy to 127.0.0.1:51234\n' ;;
+  copy) echo "copied: $*" >&2 ;;
+  shell)
+    name=$2
+    if [ "$#" -le 2 ]; then
+      # 交互式会话：一个简单的回显程序，足够验证内嵌终端的输入输出。
+      printf 'Welcome to the fake shell of %s\n' "$name"
+      while printf 'me@lima-%s:~$ ' "$name" && IFS= read -r line; do
+        [ "$line" = "exit" ] && break
+        [ -n "$line" ] && echo "fake output for: $line"
+      done
+      exit 0
+    fi
+    case "$*" in
+      *"bash -s"*) cat > "$dir/$name.addon.sh"; echo "component installed" ;;
+      *"kubeadm token create"*) echo "kubeadm join 192.168.104.3:6443 --token abcdef.0123456789abcdef --discovery-token-ca-cert-hash sha256:0123456789abcdef " ;;
+      *"get nodes"*)
+        printf 'NAME            STATUS   ROLES           AGE   VERSION\n'
+        for f in "$dir"/*.status; do
+          n=$(basename "$f" .status)
+          case "$n" in
+            *-cp) printf 'lima-%s Ready    control-plane   5m    v1.37.1\n' "$n" ;;
+            *-worker-*) printf 'lima-%s Ready    <none>          3m    v1.37.1\n' "$n" ;;
+          esac
+        done
+        ;;
+    esac
+    ;;
+  snapshot)
+    name=$(last "$@"); tag=$(flag tag "$@")
+    case "$2" in
+      list) for f in "$dir/snapshots/$name".*; do [ -f "$f" ] && echo "${f##*.}"; done ;;
+      create) touch "$dir/snapshots/$name.$tag" ;;
+      delete) rm -f "$dir/snapshots/$name.$tag" ;;
+      apply) sleep "$delay" ;;
+    esac
+    ;;
+  disk)
+    name=$(last "$@")
+    case "$2" in
+      list) for f in "$dir"/disks/*; do [ -f "$f" ] && echo "{\"name\":\"$(basename "$f")\",\"size\":$(cat "$f"),\"format\":\"qcow2\",\"dir\":\"$root/_disks/$(basename "$f")\",\"instance\":\"\"}"; done ;;
+      create) echo 10737418240 > "$dir/disks/$name" ;;
+      import) echo 5368709120 > "$dir/disks/$3" ;;
+      resize) echo 21474836480 > "$dir/disks/$name" ;;
+      delete) rm -f "$dir/disks/$name" ;;
+    esac
+    ;;
+  network)
+    name=$(last "$@")
+    case "$2" in
+      list)
+        echo '{"name":"shared","mode":"shared","gateway":"192.168.105.1","dhcpEnd":"192.168.105.254","netmask":"255.255.255.0"}'
+        echo '{"name":"user-v2","mode":"user-v2","gateway":"192.168.104.1","netmask":"255.255.255.0"}'
+        for f in "$dir"/networks/*; do [ -f "$f" ] && cat "$f"; done
+        ;;
+      create) echo "{\"name\":\"$name\",\"mode\":\"$(flag mode "$@")\",\"gateway\":\"$(flag gateway "$@")\",\"interface\":\"$(flag interface "$@")\"}" > "$dir/networks/$name" ;;
+      delete) rm -f "$dir/networks/$name" ;;
+    esac
+    ;;
+  prune) echo 'INFO[0000] Pruning the cache' >&2 ;;
+  sudoers)
+    case "$*" in *--check*) echo 'FATA[0000] socket_vmnet has to be installed' >&2; exit 1 ;; esac
+    printf '# Lima network sudoers\n'
+    ;;
+  *) echo "fake limactl: unexpected command: $*" >&2; exit 2 ;;
+esac
+exit 0

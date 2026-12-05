@@ -3,3 +3,6 @@
 bin
 frontend/dist
 frontend/node_modules
+frontend/e2e/.tmp
+frontend/test-results
+frontend/playwright-report

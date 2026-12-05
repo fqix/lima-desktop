@@ -68,3 +68,30 @@ tasks:
     summary: Builds and runs the Docker image
     cmds:
       - task: common:run:docker
+
+  test:e2e:
+    summary: Runs the Go end-to-end tests against the real limactl
+    desc: |
+      Creates, starts, operates and deletes a real VM (about one minute once the image is cached).
+      Everything lives in a temporary LIMA_HOME under /tmp, so existing instances are never touched.
+
+      Usage: task test:e2e [K8S=true] [IMAGE_REPOSITORY=registry.example.com/k8s]
+        K8S=true          also build a real kubeadm cluster (15-25 minutes)
+        IMAGE_REPOSITORY  registry for the Kubernetes core images, e.g. a local mirror
+    env:
+      LIMA_E2E_K8S: '{{if eq .K8S "true"}}1{{end}}'
+      LIMA_E2E_K8S_IMAGE_REPOSITORY: '{{.IMAGE_REPOSITORY}}'
+    cmds:
+      - go test -tags e2e -run E2E -v -count=1 -timeout 60m ./internal/service/
+
+  test:e2e:ui:
+    summary: Runs the Playwright UI end-to-end tests against a server build backed by a fake limactl
+    desc: |
+      Builds the server-mode binary, then drives the real frontend in headless Chromium.
+      No VM is involved: limactl is replaced by frontend/e2e/fake/limactl.
+      First run: (cd frontend && npm run e2e:install) to download Chromium.
+    deps:
+      - task: common:build:server
+    dir: frontend
+    cmds:
+      - '{{.PACKAGE_MANAGER}} run e2e'
