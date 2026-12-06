@@ -4,6 +4,7 @@ export { ClusterService, InstanceService } from '../../bindings/github.com/fqix/
 export type {
   Cluster,
   ClusterOptions,
+  ClusterStep,
   ClusterTemplates,
   CopyRequest,
   Diagnostics,

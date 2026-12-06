@@ -8,6 +8,7 @@ import { useInstances } from '@/hooks/use-instances'
 import { useSystemTheme } from '@/hooks/use-system-theme'
 import { DiagnosticsPage } from '@/pages/diagnostics/diagnostics-page'
 import { DisksPage } from '@/pages/disks/disks-page'
+import type { DetailTab } from '@/pages/instances/instance-detail'
 import { InstancesPage, type InstanceView } from '@/pages/instances/instances-page'
 import { KubernetesPage } from '@/pages/kubernetes/kubernetes-page'
 import { NetworksPage } from '@/pages/networks/networks-page'
@@ -33,8 +34,8 @@ function App() {
     }
   }, [])
 
-  const openInstance = useCallback((name: string) => {
-    setInstanceView({ name, tab: 'overview' })
+  const openInstance = useCallback((name: string, tab: DetailTab = 'overview') => {
+    setInstanceView({ name, tab })
     setPage('instances')
   }, [])
 
@@ -69,6 +70,7 @@ function App() {
               clusters={clusters}
               instances={state.instances}
               operations={state.operations}
+              progress={state.progress}
               focus={focusedCluster}
               onOpenInstance={openInstance}
               onRefreshInstances={state.reload}

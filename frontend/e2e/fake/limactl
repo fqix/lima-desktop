@@ -89,6 +89,14 @@ case "$1" in
     ;;
   start)
     name=$(last "$@")
+    # 名字里带 e2e-fail 的实例模拟启动失败：留下日志，然后以错误退出。
+    case "$name" in *e2e-fail*)
+      halog "$name" info "Starting VZ (hint: to watch the boot progress, see serialv.log)"
+      progress "$name" 1 3 "SSH connection" false; sleep "$delay"
+      halog "$name" fatal "the guest did not come up"
+      echo 'FATA[0030] did not receive an event with the "running" status' >&2
+      exit 1 ;;
+    esac
     boot "$name"
     ;;
   stop)

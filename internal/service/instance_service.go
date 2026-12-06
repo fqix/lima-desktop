@@ -58,6 +58,9 @@ type Snapshot struct {
 	Instances []lima.Instance `json:"instances"`
 	// Operations 记录正在执行操作的实例：实例名 -> 操作（starting / stopping / restarting / deleting）。
 	Operations map[string]string `json:"operations"`
+	// Progress 是正在执行操作的实例最近一次的启动进展：实例名 -> 进展。
+	// 有些步骤（安装软件、拉取镜像）一停就是几分钟，其间没有新的事件，所以这里一直留到操作结束。
+	Progress map[string]Progress `json:"progress"`
 }
 
 // Progress 是实例启动过程中的一步进展。
@@ -113,6 +116,8 @@ type InstanceService struct {
 
 	mu         sync.Mutex
 	operations map[string]string
+	// progress 是各实例最近一次的启动进展，操作结束时清掉。
+	progress map[string]Progress
 	// installCancel 在下载 Lima 期间非空，调用它可以取消下载。
 	installCancel context.CancelFunc
 	// closed 在应用开始退出后为 true，此后不再启动后台循环。
@@ -136,6 +141,7 @@ func NewInstanceService() *InstanceService {
 		release:      lima.DefaultRelease,
 		refreshCh:    make(chan struct{}, 1),
 		operations:   map[string]string{},
+		progress:     map[string]Progress{},
 		dirs:         map[string]string{},
 		terms:        terminals{sessions: map[string]*terminalSession{}},
 	}
@@ -292,6 +298,8 @@ func (s *InstanceService) beginOperation(name, op string) error {
 		return fmt.Errorf("instance %q is busy (%s)", name, current)
 	}
 	s.operations[name] = op
+	// 上一次操作留下的进展和这一次无关。
+	delete(s.progress, name)
 	return nil
 }
 
@@ -299,6 +307,7 @@ func (s *InstanceService) endOperation(name string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.operations, name)
+	delete(s.progress, name)
 }
 
 func (s *InstanceService) ready() error {
@@ -325,10 +334,14 @@ func (s *InstanceService) snapshot(ctx context.Context) (Snapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	operations := make(map[string]string, len(s.operations))
+	progress := make(map[string]Progress, len(s.operations))
 	for name, op := range s.operations {
 		operations[name] = op
+		if p, ok := s.progress[name]; ok {
+			progress[name] = p
+		}
 	}
-	return Snapshot{Instances: instances, Operations: operations}, nil
+	return Snapshot{Instances: instances, Operations: operations, Progress: progress}, nil
 }
 
 // requestRefresh 请求后台循环重新拉取实例列表；已有待处理的请求时不重复排队。
@@ -417,13 +430,20 @@ func (s *InstanceService) watchLoop(ctx context.Context) {
 
 func (s *InstanceService) handleEvent(ev lima.Event) {
 	if p := ev.Event.Status.RequirementProgress; p != nil {
-		s.emit(eventInstanceProgress, Progress{
+		progress := Progress{
 			Instance:    ev.Instance,
 			Step:        p.Step,
 			Total:       p.Total,
 			Description: p.Description,
 			Done:        p.Done,
-		})
+		}
+		s.mu.Lock()
+		// 只记正在由本应用操作的实例；别处（命令行）启动的实例没有"操作结束"来清理它。
+		if _, busy := s.operations[ev.Instance]; busy {
+			s.progress[ev.Instance] = progress
+		}
+		s.mu.Unlock()
+		s.emit(eventInstanceProgress, progress)
 	}
 	s.requestRefresh()
 }

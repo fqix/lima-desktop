@@ -48,13 +48,27 @@ test('向导创建带镜像加速的多节点集群', async ({ page }) => {
   await wizard.getByRole('button', { name: '创建集群' }).click()
   await expect(wizard).toBeHidden()
 
-  // 集群卡片出现，三个节点依次建好并运行。
+  // 创建期间，卡片上有步骤清单：整个流程有哪几步，现在在哪一步，已经用了多久。
   const card = clusterCard(page)
+  const steps = card.getByRole('list', { name: '操作进度' })
+  await expect(steps).toBeVisible()
+  await expect(steps.getByRole('listitem')).toContainText([
+    '准备',
+    `创建并启动控制面 ${NODES[0]}`,
+    '向控制面申请加入令牌',
+    `创建并加入 2 个工作节点：${NODES[1]}、${NODES[2]}`,
+  ])
+  await expect(card).toContainText(/创建中 · 已用时 \d+:\d{2}/)
+  // 当前步骤下面是虚拟机自己报告的细分进展。
+  await expect(steps.getByRole('progressbar').first()).toBeVisible()
+
+  // 集群卡片上三个节点依次建好并运行，清单随之消失。
   await expect(card).toContainText('3/3 个节点运行中', { timeout: 30_000 })
   for (const node of NODES) {
     await expect(card.getByRole('row').filter({ hasText: node })).toContainText('运行中')
   }
   await expect(card).not.toContainText('创建未完成')
+  await expect(steps).toHaveCount(0)
 
   // 控制面走 user-v2 网络并转发 API 端口；工作节点带着加入令牌创建。
   const calls = limactlCalls()

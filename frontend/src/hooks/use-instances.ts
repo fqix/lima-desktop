@@ -32,7 +32,7 @@ export interface InstancesState {
   instances: Instance[] | null
   // 正在执行操作的实例：实例名 -> 操作。
   operations: Record<string, string>
-  // 各实例最近一次启动进度。
+  // 各实例最近一次启动进度。操作进行期间一直保留，哪怕很久没有新的进展。
   progress: Record<string, Progress>
   // 加载实例列表失败的原因。
   loadError: string | null
@@ -197,11 +197,21 @@ export function useInstances(): InstancesState {
     }
   }
 
+  // 事件来得最快；但一个步骤可能持续几分钟没有新事件，事件带来的那份过一会儿就会被清掉，
+  // 这时用后端随快照给出的那份（它一直留到操作结束）。
+  const mergedProgress: Record<string, Progress> = {}
+  for (const [name, entry] of Object.entries(snapshot?.progress ?? {})) {
+    if (entry) {
+      mergedProgress[name] = entry
+    }
+  }
+  Object.assign(mergedProgress, progress)
+
   const install: LimaInstallState = {
     progress: installProgress,
     error: installError,
     start: startInstall,
     cancel: cancelInstall,
   }
-  return { info, instances, operations, progress, loadError, reload, install }
+  return { info, instances, operations, progress: mergedProgress, loadError, reload, install }
 }
