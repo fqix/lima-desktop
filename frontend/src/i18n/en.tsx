@@ -67,6 +67,8 @@ export const en: Messages = {
       Broken: 'Broken',
     },
     missing: 'Missing',
+    // Lima reports these in English already.
+    progressStep: (description) => description,
     operations: {
       starting: 'Starting',
       stopping: 'Stopping',
@@ -448,34 +450,39 @@ export const en: Messages = {
       stopping: 'Stopping',
       deleting: 'Deleting',
     },
-    // 英文的步骤文案本身就是完整的进行时短语，前面再加阶段名会重复（"Creating: Creating …"）。
-    busy: (_phase, step) => step,
+    busy: (phase, elapsed) => `${phase} · ${elapsed} elapsed`,
+    progress: {
+      title: 'Progress',
+      viewLogs: 'View logs',
+      states: { done: 'Done', current: 'In progress', failed: 'Failed', pending: 'Pending' },
+      firstRunHint: 'The first run downloads the system image and installs Kubernetes, which usually takes a few minutes.',
+    },
     step: (id, args) => {
       switch (id) {
         case 'prepare-control-plane':
-          return 'Preparing the control plane'
+          return 'Prepare'
         case 'create-control-plane':
-          return `Creating and starting control plane ${args[0]} (the first run downloads the image and installs Kubernetes, taking a few minutes)`
+          return `Create and start control plane ${args[0]}`
         case 'install-addon':
-          return args[0] === 'csi' ? 'Installing the storage (CSI) component' : 'Installing the Ingress component'
+          return args[0] === 'csi' ? 'Install the storage (CSI) component' : 'Install the Ingress component'
         case 'prepare-workers':
-          return 'Preparing to add workers'
+          return 'Prepare'
         case 'request-join-token':
-          return 'Requesting a join token from the control plane'
+          return 'Request a join token from the control plane'
         case 'join-workers':
-          return `Creating and joining ${plural(args.length, 'worker')}: ${args.join(', ')}`
+          return `Create and join ${plural(args.length, 'worker')}: ${args.join(', ')}`
         case 'remove-worker':
-          return `Removing worker ${args[0]}`
+          return `Remove worker ${args[0]}`
         case 'start-control-plane':
-          return `Starting control plane ${args[0]}`
+          return `Start control plane ${args[0]}`
         case 'start-workers':
-          return 'Starting workers'
+          return 'Start the workers'
         case 'stop-workers':
-          return 'Stopping workers'
+          return 'Stop the workers'
         case 'stop-control-plane':
-          return `Stopping control plane ${args[0]}`
+          return `Stop control plane ${args[0]}`
         case 'delete-instances':
-          return 'Deleting all instances of the cluster'
+          return 'Delete all instances of the cluster'
         default:
           return id
       }

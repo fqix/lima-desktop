@@ -122,7 +122,7 @@ export function InstanceDetail({
           )}
           {progress && (operation === 'starting' || operation === 'restarting') && (
             <span className="truncate text-xs text-muted-foreground">
-              {progress.step}/{progress.total} {progress.description}
+              {progress.step}/{progress.total} {m.instance.progressStep(progress.description)}
             </span>
           )}
         </div>

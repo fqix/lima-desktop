@@ -149,8 +149,8 @@ export function InstanceRow({ instance, operation, progress, membership, onActio
       <TableCell>
         <StatusLabel kind={statusKind} label={statusText} />
         {showProgress && (
-          <div className="max-w-64 truncate text-xs text-muted-foreground" title={progress.description}>
-            {progress.step}/{progress.total} {progress.description}
+          <div className="max-w-64 truncate text-xs text-muted-foreground" title={m.instance.progressStep(progress.description)}>
+            {progress.step}/{progress.total} {m.instance.progressStep(progress.description)}
           </div>
         )}
         {errors.map((message) => (

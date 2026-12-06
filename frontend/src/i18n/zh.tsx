@@ -70,6 +70,37 @@ export const zh = {
       Broken: '已损坏',
     },
     missing: '不存在',
+    // Lima 报告的启动步骤（英文）。认识的翻成中文，不认识的原样显示。
+    progressStep: (description: string): string => {
+      switch (description.toLowerCase()) {
+        case 'ssh connection':
+          return '等待 SSH 连接'
+        case 'user session to be ready for ssh':
+          return '等待用户会话就绪'
+        case 'persistent ssh controlmaster':
+          return '建立 SSH 持久连接'
+        case 'systemd to be available':
+          return '等待 systemd 就绪'
+        case 'containerd binaries to be installed':
+          return '安装 containerd'
+        case 'kubeadm to be installed':
+          return '安装 kubeadm、kubelet 和 kubectl'
+        case 'kubernetes images to be pulled':
+          return '拉取 Kubernetes 镜像'
+        case 'kubeadm to be completed':
+          return '执行 kubeadm'
+        case 'kubernetes cluster to be running':
+          return '等待集群启动'
+        case 'coredns deployment to be running':
+          return '等待 CoreDNS 就绪（网络插件拉取镜像期间会停在这里）'
+        case 'guest agent to be running':
+          return '等待 guest agent 就绪'
+        case 'boot scripts to be finished':
+          return '等待启动脚本结束'
+        default:
+          return description
+      }
+    },
     // 后端 operations 的取值 -> 界面文案。
     operations: {
       starting: '启动中',
@@ -454,18 +485,26 @@ export const zh = {
       stopping: '停止中',
       deleting: '删除中',
     },
-    busy: (phase: string, step: string) => `${phase}：${step}`,
-    // 后端给出步骤的代号和涉及的对象（实例名或组件种类），这里拼成一句话。
+    // 操作进行时卡片上的那一行：阶段加已用时。
+    busy: (phase: string, elapsed: string) => `${phase} · 已用时 ${elapsed}`,
+    progress: {
+      title: '操作进度',
+      viewLogs: '查看日志',
+      // 步骤的状态，给读屏软件用。
+      states: { done: '已完成', current: '进行中', failed: '失败', pending: '待执行' },
+      firstRunHint: '首次创建要下载系统镜像并安装 Kubernetes，通常需要几分钟。',
+    },
+    // 后端给出步骤的代号和涉及的对象（实例名或组件种类），这里拼成步骤清单里的一行。
     step: (id: string, args: string[]): string => {
       switch (id) {
         case 'prepare-control-plane':
-          return '准备创建控制面'
+          return '准备'
         case 'create-control-plane':
-          return `创建并启动控制面 ${args[0]}（首次需要下载镜像并安装 Kubernetes，约几分钟）`
+          return `创建并启动控制面 ${args[0]}`
         case 'install-addon':
           return args[0] === 'csi' ? '安装存储（CSI）组件' : '安装 Ingress 组件'
         case 'prepare-workers':
-          return '准备增加工作节点'
+          return '准备'
         case 'request-join-token':
           return '向控制面申请加入令牌'
         case 'join-workers':

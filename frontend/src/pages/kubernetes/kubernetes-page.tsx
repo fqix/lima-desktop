@@ -37,11 +37,13 @@ import { Label } from '@/components/ui/label'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import type { ClustersState } from '@/hooks/use-clusters'
 import { lookup, useMessages, type Messages } from '@/i18n'
-import { ClusterService, type Cluster, type Instance } from '@/lib/api'
+import { ClusterService, type Cluster, type Instance, type Progress } from '@/lib/api'
 import { notifyError, run } from '@/lib/feedback'
-import { formatBytes } from '@/lib/format'
+import { formatBytes, formatDuration } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import type { DetailTab } from '@/pages/instances/instance-detail'
 import { operationLabel, StatusLabel, statusLabel } from '@/pages/instances/instance-row'
+import { ClusterProgress, elapsedSince, useNow } from './cluster-progress'
 import { ConnectDialog } from './connect-dialog'
 import { CreateClusterWizard } from './create-cluster-wizard'
 
@@ -57,15 +59,17 @@ interface Props {
   clusters: ClustersState
   instances: Instance[] | null
   operations: Record<string, string>
+  // 各实例最近一次的启动进展，集群操作进行时显示在步骤清单里。
+  progress: Record<string, Progress>
   // 需要滚动到并突出显示的集群（从实例页点过来时）。
   focus: string | null
-  onOpenInstance: (name: string) => void
+  onOpenInstance: (name: string, tab?: DetailTab) => void
   // 重新读取实例列表；集群卡片里的节点状态来自它。
   onRefreshInstances: () => void
 }
 
 // Kubernetes 集群：用 Lima 的 k8s 模板（kubeadm）创建和管理多节点集群。
-export function KubernetesPage({ available, clusters, instances, operations, focus, onOpenInstance, onRefreshInstances }: Props) {
+export function KubernetesPage({ available, clusters, instances, operations, progress, focus, onOpenInstance, onRefreshInstances }: Props) {
   const m = useMessages()
   const [dialog, setDialog] = useState<DialogState>(null)
   const close = () => setDialog(null)
@@ -121,6 +125,7 @@ export function KubernetesPage({ available, clusters, instances, operations, foc
             cluster={cluster}
             instances={byName}
             operations={operations}
+            progress={progress}
             highlighted={focus === cluster.name}
             onOpenInstance={onOpenInstance}
             onShowNodes={() => showNodes(cluster)}
@@ -197,15 +202,17 @@ interface CardProps {
   cluster: Cluster
   instances: Map<string, Instance>
   operations: Record<string, string>
+  progress: Record<string, Progress>
   highlighted: boolean
-  onOpenInstance: (name: string) => void
+  onOpenInstance: (name: string, tab?: DetailTab) => void
   onShowNodes: () => void
   onConnect: () => void
   onDialog: (dialog: DialogState) => void
 }
 
-function ClusterCard({ cluster, instances, operations, highlighted, onOpenInstance, onShowNodes, onConnect, onDialog }: CardProps) {
+function ClusterCard({ cluster, instances, operations, progress, highlighted, onOpenInstance, onShowNodes, onConnect, onDialog }: CardProps) {
   const m = useMessages()
+  const now = useNow(cluster.phase !== '')
   const ref = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
     if (highlighted) {
@@ -240,7 +247,7 @@ function ClusterCard({ cluster, instances, operations, highlighted, onOpenInstan
           {busy ? (
             <StatusLabel
               kind="busy"
-              label={m.k8s.busy(lookup(m.k8s.phases, cluster.phase), m.k8s.step(cluster.step, cluster.stepArgs ?? []))}
+              label={m.k8s.busy(lookup(m.k8s.phases, cluster.phase), formatDuration(elapsedSince(cluster.phaseStartedAt, now) ?? 0))}
             />
           ) : (
             <StatusLabel
@@ -304,6 +311,8 @@ function ClusterCard({ cluster, instances, operations, highlighted, onOpenInstan
             </AlertDescription>
           </Alert>
         )}
+
+        <ClusterProgress cluster={cluster} instances={instances} progress={progress} onOpenLogs={(name) => onOpenInstance(name, 'logs')} />
 
         <div className="rounded-lg border">
           <Table>

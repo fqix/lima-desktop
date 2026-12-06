@@ -51,6 +51,21 @@ export interface Cluster {
     "step": string;
     "stepArgs": string[] | null;
     "error": string;
+
+    /**
+     * Plan 是当前操作计划执行的全部步骤，按顺序排列；StepIndex 指向正在执行的那一步
+     * （也就是 Step / StepArgs）。操作失败后两者保留，界面据此标出停在了哪一步；
+     * 操作成功或者下一次操作开始时清掉。
+     */
+    "plan": ClusterStep[] | null;
+    "stepIndex": number;
+
+    /**
+     * PhaseStartedAt / StepStartedAt 是整个操作和当前步骤开始的时间，界面用来显示已用时；
+     * 没有操作在进行时为 nil。
+     */
+    "phaseStartedAt": string | null;
+    "stepStartedAt": string | null;
 }
 
 /**
@@ -91,6 +106,17 @@ export interface ClusterOptions {
      */
     "controlPlaneYAML": string;
     "workerYAML": string;
+}
+
+/**
+ * ClusterStep 是集群操作里的一步。
+ */
+export interface ClusterStep {
+    /**
+     * ID 是步骤的代号（见 step* 常量）；Args 是这一步涉及的对象：实例名或组件种类。
+     */
+    "id": string;
+    "args": string[] | null;
 }
 
 /**
@@ -260,6 +286,12 @@ export interface Snapshot {
      * Operations 记录正在执行操作的实例：实例名 -> 操作（starting / stopping / restarting / deleting）。
      */
     "operations": { [_ in string]?: string } | null;
+
+    /**
+     * Progress 是正在执行操作的实例最近一次的启动进展：实例名 -> 进展。
+     * 有些步骤（安装软件、拉取镜像）一停就是几分钟，其间没有新的事件，所以这里一直留到操作结束。
+     */
+    "progress": { [_ in string]?: Progress } | null;
 }
 
 /**

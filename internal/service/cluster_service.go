@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -98,6 +99,17 @@ type ClusterTemplates struct {
 	Worker       string `json:"worker"`
 }
 
+// ClusterStep 是集群操作里的一步。
+type ClusterStep struct {
+	// ID 是步骤的代号（见 step* 常量）；Args 是这一步涉及的对象：实例名或组件种类。
+	ID   string   `json:"id"`
+	Args []string `json:"args"`
+}
+
+func newStep(id string, args ...string) ClusterStep {
+	return ClusterStep{ID: id, Args: args}
+}
+
 // Cluster 是由本应用创建的一个 Kubernetes 集群。Lima 本身没有集群的概念，
 // 集群与实例的对应关系保存在应用自己的配置文件里。
 type Cluster struct {
@@ -125,6 +137,15 @@ type Cluster struct {
 	Step     string   `json:"step"`
 	StepArgs []string `json:"stepArgs"`
 	Error    string   `json:"error"`
+	// Plan 是当前操作计划执行的全部步骤，按顺序排列；StepIndex 指向正在执行的那一步
+	// （也就是 Step / StepArgs）。操作失败后两者保留，界面据此标出停在了哪一步；
+	// 操作成功或者下一次操作开始时清掉。
+	Plan      []ClusterStep `json:"plan"`
+	StepIndex int           `json:"stepIndex"`
+	// PhaseStartedAt / StepStartedAt 是整个操作和当前步骤开始的时间，界面用来显示已用时；
+	// 没有操作在进行时为 nil。
+	PhaseStartedAt *time.Time `json:"phaseStartedAt"`
+	StepStartedAt  *time.Time `json:"stepStartedAt"`
 }
 
 // KubeconfigInfo 是连接集群所需的信息。
@@ -378,9 +399,18 @@ func (c *ClusterService) Create(opts ClusterOptions) error {
 		WorkerTemplate: workerTemplate,
 		CreatedAt:      time.Now(),
 		Incomplete:     true,
-		Phase:          phaseCreating,
-		Step:           stepPrepareControlPlane,
 	}
+	// 整个创建过程要走的步骤：控制面，选了的 CSI / Ingress，然后是工作节点。
+	plan := []ClusterStep{newStep(stepPrepareControlPlane), newStep(stepCreateControlPlane, cluster.ControlPlane)}
+	for i, script := range scripts {
+		if script != "" {
+			plan = append(plan, newStep(stepInstallAddon, addons[i]))
+		}
+	}
+	if opts.Workers > 0 {
+		plan = append(plan, newStep(stepRequestJoinToken), newStep(stepJoinWorkers, nodes[1:]...))
+	}
+	startPlan(cluster, phaseCreating, plan)
 	c.clusters[opts.Name] = cluster
 	err = c.saveLocked()
 	c.mu.Unlock()
@@ -427,7 +457,11 @@ func (c *ClusterService) AddWorkers(name string, count int) error {
 	if count < 1 || count > maxWorkers {
 		return fmt.Errorf("worker count must be between 1 and %d", maxWorkers)
 	}
-	if err := c.begin(name, phaseScaling, stepPrepareWorkers); err != nil {
+	// 新节点的名字到真正创建时才最终确定，这里先按现有的节点推算出来给界面显示。
+	cluster, _ := c.get(name)
+	names := nextWorkerNames(name, cluster.Workers, count)
+	plan := []ClusterStep{newStep(stepPrepareWorkers), newStep(stepRequestJoinToken), newStep(stepJoinWorkers, names...)}
+	if err := c.begin(name, phaseScaling, plan...); err != nil {
 		return err
 	}
 	c.background(name, func(ctx context.Context) error {
@@ -445,7 +479,7 @@ func (c *ClusterService) RemoveWorker(name, instance string) error {
 	if !contains(cluster.Workers, instance) {
 		return fmt.Errorf("%q is not a worker of cluster %q", instance, name)
 	}
-	if err := c.begin(name, phaseScaling, stepRemoveWorker, instance); err != nil {
+	if err := c.begin(name, phaseScaling, newStep(stepRemoveWorker, instance)); err != nil {
 		return err
 	}
 	c.background(name, func(ctx context.Context) error {
@@ -470,7 +504,11 @@ func (c *ClusterService) Start(name string) error {
 	if !ok {
 		return fmt.Errorf("cluster %q does not exist", name)
 	}
-	if err := c.begin(name, phaseStarting, stepStartControlPlane, cluster.ControlPlane); err != nil {
+	plan := []ClusterStep{newStep(stepStartControlPlane, cluster.ControlPlane)}
+	if len(cluster.Workers) > 0 {
+		plan = append(plan, newStep(stepStartWorkers, cluster.Workers...))
+	}
+	if err := c.begin(name, phaseStarting, plan...); err != nil {
 		return err
 	}
 	// 现在集群已经标记为忙，别的操作改不了它，重新取一份快照再用。
@@ -485,7 +523,10 @@ func (c *ClusterService) Start(name string) error {
 				return err
 			}
 		}
-		c.setStep(name, stepStartWorkers)
+		if len(cluster.Workers) == 0 {
+			return nil
+		}
+		c.setStep(name, stepStartWorkers, cluster.Workers...)
 		return forEach(cluster.Workers, func(worker string) error {
 			if states[worker] == lima.StatusRunning {
 				return nil
@@ -502,7 +543,12 @@ func (c *ClusterService) Stop(name string) error {
 	if !ok {
 		return fmt.Errorf("cluster %q does not exist", name)
 	}
-	if err := c.begin(name, phaseStopping, stepStopWorkers); err != nil {
+	var plan []ClusterStep
+	if len(cluster.Workers) > 0 {
+		plan = append(plan, newStep(stepStopWorkers, cluster.Workers...))
+	}
+	plan = append(plan, newStep(stepStopControlPlane, cluster.ControlPlane))
+	if err := c.begin(name, phaseStopping, plan...); err != nil {
 		return err
 	}
 	// 现在集群已经标记为忙，别的操作改不了它，重新取一份快照再用。
@@ -536,7 +582,8 @@ func (c *ClusterService) Delete(name string) error {
 	if !ok {
 		return fmt.Errorf("cluster %q does not exist", name)
 	}
-	if err := c.begin(name, phaseDeleting, stepDeleteInstances); err != nil {
+	nodes := append(append([]string{}, cluster.Workers...), cluster.ControlPlane)
+	if err := c.begin(name, phaseDeleting, newStep(stepDeleteInstances, nodes...)); err != nil {
 		return err
 	}
 	// 现在集群已经标记为忙，别的操作改不了它，重新取一份快照再用。
@@ -725,8 +772,56 @@ func (c *ClusterService) hostname(ctx context.Context, instance string) string {
 	return ""
 }
 
-// begin 把集群标记为忙；同一个集群同一时间只允许一个操作。
-func (c *ClusterService) begin(name, phase, step string, args ...string) error {
+// startPlan 让集群进入 phase，从 plan 的第一步开始；plan 不能为空。
+func startPlan(cluster *Cluster, phase string, plan []ClusterStep) {
+	now := time.Now()
+	cluster.Phase, cluster.Error = phase, ""
+	cluster.Plan, cluster.StepIndex = plan, 0
+	cluster.Step, cluster.StepArgs = plan[0].ID, plan[0].Args
+	cluster.PhaseStartedAt, cluster.StepStartedAt = &now, &now
+}
+
+// advanceStep 把集群推进到步骤 id。计划里在当前步骤之后有这一步就跳到那里（中间的视为已完成），
+// 没有就插在当前步骤后面，保证界面上的清单和实际执行的一致。args 会替换计划里预估的参数。
+func advanceStep(cluster *Cluster, id string, args []string) {
+	if cluster.Step == id && slices.Equal(cluster.StepArgs, args) {
+		return
+	}
+	next := -1
+	for i := cluster.StepIndex + 1; i < len(cluster.Plan); i++ {
+		if cluster.Plan[i].ID != id {
+			continue
+		}
+		// 同一个代号出现多次时（两种组件各装一次），优先选参数一致的那一步。
+		if next < 0 || slices.Equal(cluster.Plan[i].Args, args) {
+			next = i
+		}
+		if slices.Equal(cluster.Plan[i].Args, args) {
+			break
+		}
+	}
+	if next < 0 {
+		next = min(cluster.StepIndex+1, len(cluster.Plan))
+		plan := append([]ClusterStep{}, cluster.Plan[:next]...)
+		plan = append(plan, newStep(id))
+		cluster.Plan = append(plan, cluster.Plan[next:]...)
+	}
+	now := time.Now()
+	cluster.Plan[next].Args = args
+	cluster.StepIndex = next
+	cluster.Step, cluster.StepArgs = id, args
+	cluster.StepStartedAt = &now
+}
+
+// clearRuntime 清掉只在运行期有意义的状态；这些不写入配置文件，读回来时也不采用。
+func clearRuntime(cluster *Cluster) {
+	cluster.Phase, cluster.Step, cluster.StepArgs, cluster.Error = "", "", nil, ""
+	cluster.Plan, cluster.StepIndex = nil, 0
+	cluster.PhaseStartedAt, cluster.StepStartedAt = nil, nil
+}
+
+// begin 把集群标记为忙，并登记这次操作要走的步骤；同一个集群同一时间只允许一个操作。
+func (c *ClusterService) begin(name, phase string, plan ...ClusterStep) error {
 	if err := c.inst.ready(); err != nil {
 		return err
 	}
@@ -740,7 +835,7 @@ func (c *ClusterService) begin(name, phase, step string, args ...string) error {
 		c.mu.Unlock()
 		return fmt.Errorf("cluster %q is busy (%s)", name, cluster.Phase)
 	}
-	cluster.Phase, cluster.Step, cluster.StepArgs, cluster.Error = phase, step, args, ""
+	startPlan(cluster, phase, plan)
 	c.mu.Unlock()
 	c.changed()
 	return nil
@@ -755,9 +850,12 @@ func (c *ClusterService) background(name string, fn func(ctx context.Context) er
 
 		c.mu.Lock()
 		if cluster, ok := c.clusters[name]; ok {
-			cluster.Phase, cluster.Step, cluster.StepArgs = "", "", nil
+			// 失败时留着步骤清单和停下的位置，界面要用来标出是哪一步出的错。
+			plan, index := cluster.Plan, cluster.StepIndex
+			clearRuntime(cluster)
 			if err != nil {
 				cluster.Error = err.Error()
+				cluster.Plan, cluster.StepIndex = plan, index
 			}
 		}
 		if saveErr := c.saveLocked(); saveErr != nil {
@@ -793,7 +891,7 @@ func (c *ClusterService) update(name string, fn func(*Cluster)) {
 func (c *ClusterService) setStep(name, step string, args ...string) {
 	c.mu.Lock()
 	if cluster, ok := c.clusters[name]; ok {
-		cluster.Step, cluster.StepArgs = step, args
+		advanceStep(cluster, step, args)
 	}
 	c.mu.Unlock()
 	c.changed()
@@ -858,7 +956,7 @@ func (c *ClusterService) load() error {
 			cluster.Workers = []string{}
 		}
 		// 运行期状态不应该出现在文件里；即使有也不采信。
-		cluster.Phase, cluster.Step, cluster.StepArgs, cluster.Error = "", "", nil, ""
+		clearRuntime(&cluster)
 		c.clusters[cluster.Name] = &cluster
 	}
 	return nil
@@ -868,7 +966,7 @@ func (c *ClusterService) load() error {
 func (c *ClusterService) saveLocked() error {
 	list := c.snapshotLocked()
 	for i := range list {
-		list[i].Phase, list[i].Step, list[i].StepArgs, list[i].Error = "", "", nil, ""
+		clearRuntime(&list[i])
 	}
 	data, err := json.MarshalIndent(list, "", "  ")
 	if err != nil {
@@ -952,6 +1050,20 @@ func copyCluster(cluster *Cluster) Cluster {
 	copied := *cluster
 	copied.Workers = append([]string{}, cluster.Workers...)
 	copied.StepArgs = append([]string{}, cluster.StepArgs...)
+	if cluster.Plan != nil {
+		copied.Plan = make([]ClusterStep, len(cluster.Plan))
+		for i, step := range cluster.Plan {
+			copied.Plan[i] = ClusterStep{ID: step.ID, Args: append([]string{}, step.Args...)}
+		}
+	}
+	if cluster.PhaseStartedAt != nil {
+		started := *cluster.PhaseStartedAt
+		copied.PhaseStartedAt = &started
+	}
+	if cluster.StepStartedAt != nil {
+		started := *cluster.StepStartedAt
+		copied.StepStartedAt = &started
+	}
 	return copied
 }
 

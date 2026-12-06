@@ -11,6 +11,7 @@ export {
 export type {
     Cluster,
     ClusterOptions,
+    ClusterStep,
     ClusterTemplates,
     CopyRequest,
     Diagnostics,

@@ -16,6 +16,15 @@ function trimDecimal(value: number): string {
   return value.toFixed(1).replace(/\.0$/, '')
 }
 
+// 把毫秒数格式化成 分:秒，满一小时后是 时:分:秒（252000 -> "4:12"）。
+export function formatDuration(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000))
+  const hours = Math.floor(total / 3600)
+  const minutes = Math.floor((total % 3600) / 60)
+  const seconds = String(total % 60).padStart(2, '0')
+  return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`
+}
+
 // 给 POSIX shell 的参数加引号；只含安全字符时原样返回，方便阅读。
 export function shellQuote(arg: string): string {
   if (/^[A-Za-z0-9_@%+=:,./-]+$/.test(arg)) {
