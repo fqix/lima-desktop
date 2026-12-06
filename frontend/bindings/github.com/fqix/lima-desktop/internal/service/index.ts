@@ -20,6 +20,7 @@ export type {
     LimaDownload,
     LimaInstallProgress,
     NodeSize,
+    PendingCreate,
     Progress,
     Snapshot,
     TerminalData,

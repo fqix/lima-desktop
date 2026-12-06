@@ -37,6 +37,7 @@ const (
 const (
 	stepPrepareControlPlane = "prepare-control-plane"
 	stepCreateControlPlane  = "create-control-plane" // 控制面的实例名
+	stepWaitControlPlane    = "wait-control-plane"   // 控制面的实例名
 	stepInstallAddon        = "install-addon"        // 组件种类：csi 或 ingress
 	stepPrepareWorkers      = "prepare-workers"
 	stepRequestJoinToken    = "request-join-token"
@@ -61,6 +62,9 @@ const (
 	controlPlaneSuffix = "-cp"
 	workerInfix        = "-worker-"
 )
+
+// 等控制面就绪时，连接失败后隔多久再试。是变量而不是常量，测试里会调小。
+var waitRetryInterval = 5 * time.Second
 
 func init() {
 	application.RegisterEvent[[]Cluster](eventClustersChanged)
@@ -99,6 +103,18 @@ type ClusterTemplates struct {
 	Worker       string `json:"worker"`
 }
 
+// PendingCreate 是创建请求里从别的字段还原不出来的那部分。创建没走完时留在集群记录里，
+// 之后"继续创建"靠它补上缺的东西；创建完成后清掉。
+type PendingCreate struct {
+	// Workers 是要求的工作节点总数。
+	Workers      int      `json:"workers"`
+	ControlPlane NodeSize `json:"controlPlane"`
+	// ControlPlaneTemplate 是创建控制面用的模板；为空时用 Lima 自带的 k8s 模板。
+	ControlPlaneTemplate string `json:"controlPlaneTemplate"`
+	// FlannelVersion 不为空时覆盖模板默认的 flannel 版本。
+	FlannelVersion string `json:"flannelVersion"`
+}
+
 // ClusterStep 是集群操作里的一步。
 type ClusterStep struct {
 	// ID 是步骤的代号（见 step* 常量）；Args 是这一步涉及的对象：实例名或组件种类。
@@ -129,6 +145,8 @@ type Cluster struct {
 	CreatedAt      time.Time `json:"createdAt"`
 	// Incomplete 表示创建过程没有走完（失败或应用中途退出），集群可能不可用。
 	Incomplete bool `json:"incomplete"`
+	// Pending 只在 Incomplete 时有值，见 PendingCreate。这个功能出现之前创建的集群没有它。
+	Pending *PendingCreate `json:"pending,omitempty"`
 
 	// 以下是运行期状态，不写入配置文件。
 	Phase string `json:"phase"`
@@ -399,6 +417,12 @@ func (c *ClusterService) Create(opts ClusterOptions) error {
 		WorkerTemplate: workerTemplate,
 		CreatedAt:      time.Now(),
 		Incomplete:     true,
+		Pending: &PendingCreate{
+			Workers:              opts.Workers,
+			ControlPlane:         opts.ControlPlane,
+			ControlPlaneTemplate: controlPlaneTemplate,
+			FlannelVersion:       flannelVersion,
+		},
 	}
 	// 整个创建过程要走的步骤：控制面，选了的 CSI / Ingress，然后是工作节点。
 	plan := []ClusterStep{newStep(stepPrepareControlPlane), newStep(stepCreateControlPlane, cluster.ControlPlane)}
@@ -431,25 +455,242 @@ func (c *ClusterService) Create(opts ClusterOptions) error {
 		}
 		// CNI 已经随控制面装好；CSI 和 Ingress 在控制面就绪后安装。
 		for i, script := range scripts {
-			if script == "" {
-				continue
-			}
-			c.setStep(opts.Name, stepInstallAddon, addons[i])
-			addonCtx, cancel := context.WithTimeout(ctx, startTimeout)
-			out, err := c.inst.client.ShellScript(addonCtx, cluster.ControlPlane, script)
-			cancel()
-			if err != nil {
-				log.Printf("install %s on cluster %s: %s", addons[i], opts.Name, out)
-				return fmt.Errorf("install %s component: %w", addons[i], err)
+			if err := c.installAddon(ctx, opts.Name, cluster.ControlPlane, addons[i], script); err != nil {
+				return err
 			}
 		}
 		if err := c.addWorkers(ctx, opts.Name, opts.Workers); err != nil {
 			return err
 		}
-		c.update(opts.Name, func(cl *Cluster) { cl.Incomplete = false })
+		c.update(opts.Name, markComplete)
 		return nil
 	})
 	return nil
+}
+
+// markComplete 记下创建已经走完。
+func markComplete(cluster *Cluster) {
+	cluster.Incomplete, cluster.Pending = false, nil
+}
+
+// installAddon 在控制面上执行一种组件的安装脚本；script 为空表示没选这种组件。
+// 脚本用的是 kubectl apply 和 helm upgrade --install，重复执行是安全的。
+func (c *ClusterService) installAddon(ctx context.Context, name, controlPlane, kind, script string) error {
+	if script == "" {
+		return nil
+	}
+	c.setStep(name, stepInstallAddon, kind)
+	ctx, cancel := context.WithTimeout(ctx, startTimeout)
+	defer cancel()
+	out, err := c.inst.client.ShellScript(ctx, controlPlane, script)
+	if err != nil {
+		log.Printf("install %s on cluster %s: %s", kind, name, out)
+		return fmt.Errorf("install %s component: %w", kind, err)
+	}
+	return nil
+}
+
+// resumeWork 是"继续创建"要补做的事，由集群记录和各实例当前的状态算出来。
+type resumeWork struct {
+	// createControlPlane / startControlPlane 至多一个为 true；都为 false 表示控制面已经在运行，只需要等它就绪。
+	createControlPlane bool
+	startControlPlane  bool
+	// addons 是要（重新）安装的组件种类，scripts 是对应的安装脚本。
+	addons  []string
+	scripts []string
+	// startWorkers 是已经存在但没在运行的工作节点。其中没加入过集群的，执行时会改成删掉重建。
+	startWorkers []string
+	// joinWorkers 是要创建并加入的工作节点：登记过但实例不存在的，加上还没建的。
+	// 其中 freshWorkers 是名字还没登记过的那些。
+	joinWorkers  []string
+	freshWorkers []string
+}
+
+// planResume 算出继续创建 cluster 要补做的事，以及对应的步骤清单。states 是各实例当前的状态。
+func planResume(cluster Cluster, states map[string]string) (resumeWork, []ClusterStep, error) {
+	var work resumeWork
+	var plan []ClusterStep
+
+	switch state, exists := states[cluster.ControlPlane]; {
+	case !exists && cluster.Pending == nil:
+		// 没有创建时的设置（规格、模板）就建不出一样的控制面；老版本留下的记录是这种情况。
+		return work, nil, fmt.Errorf("the control plane instance %q does not exist and its settings were not recorded; delete the cluster and create it again", cluster.ControlPlane)
+	case !exists:
+		work.createControlPlane = true
+		plan = append(plan, newStep(stepCreateControlPlane, cluster.ControlPlane))
+	case state != lima.StatusRunning:
+		work.startControlPlane = true
+		plan = append(plan, newStep(stepStartControlPlane, cluster.ControlPlane))
+	default:
+		// 虚拟机在运行不等于里面的 Kubernetes 装完了：上次中断时它可能还在自己往下装。
+		plan = append(plan, newStep(stepWaitControlPlane, cluster.ControlPlane))
+	}
+
+	kinds := []string{lima.ComponentCSI, lima.ComponentIngress}
+	for i, choice := range []lima.ComponentChoice{cluster.Components.CSI, cluster.Components.Ingress} {
+		// 早期版本留下的记录里没有组件信息，按没选处理。
+		if choice.ID == "" {
+			continue
+		}
+		script, err := lima.AddonInstallScript(kinds[i], choice)
+		if err != nil {
+			return work, nil, err
+		}
+		if script != "" {
+			work.addons, work.scripts = append(work.addons, kinds[i]), append(work.scripts, script)
+			plan = append(plan, newStep(stepInstallAddon, kinds[i]))
+		}
+	}
+
+	for _, worker := range cluster.Workers {
+		switch state, exists := states[worker]; {
+		case !exists:
+			work.joinWorkers = append(work.joinWorkers, worker)
+		case state != lima.StatusRunning:
+			work.startWorkers = append(work.startWorkers, worker)
+		}
+	}
+	if cluster.Pending != nil && cluster.Pending.Workers > len(cluster.Workers) {
+		work.freshWorkers = nextWorkerNames(cluster.Name, cluster.Workers, cluster.Pending.Workers-len(cluster.Workers))
+		work.joinWorkers = append(work.joinWorkers, work.freshWorkers...)
+	}
+	if len(work.startWorkers) > 0 {
+		plan = append(plan, newStep(stepStartWorkers, work.startWorkers...))
+	}
+	if len(work.joinWorkers) > 0 {
+		plan = append(plan, newStep(stepRequestJoinToken), newStep(stepJoinWorkers, work.joinWorkers...))
+	}
+	return work, plan, nil
+}
+
+// Resume 继续一个没有走完的创建：缺的虚拟机补建，停着的启动，还在自己往下装的等它装完，
+// 然后补装组件、补齐工作节点。每一步都可以重复做，所以不需要知道上次停在了哪里。
+// 和 Create 一样立即返回，进展通过 clusters:changed 事件推送。
+func (c *ClusterService) Resume(name string) error {
+	cluster, ok := c.get(name)
+	if !ok {
+		return fmt.Errorf("cluster %q does not exist", name)
+	}
+	if !cluster.Incomplete {
+		return fmt.Errorf("cluster %q is already complete", name)
+	}
+	if err := c.inst.ready(); err != nil {
+		return err
+	}
+	listCtx, cancel := context.WithTimeout(context.Background(), listTimeout)
+	states, err := c.states(listCtx)
+	cancel()
+	if err != nil {
+		return err
+	}
+	work, plan, err := planResume(cluster, states)
+	if err != nil {
+		return err
+	}
+	if err := c.begin(name, phaseCreating, plan...); err != nil {
+		return err
+	}
+	c.background(name, func(ctx context.Context) error {
+		return c.resume(ctx, cluster, work)
+	})
+	return nil
+}
+
+func (c *ClusterService) resume(ctx context.Context, cluster Cluster, work resumeWork) error {
+	name, controlPlane := cluster.Name, cluster.ControlPlane
+	switch {
+	case work.createControlPlane:
+		node := lima.K8sNodeOptions{
+			Name: controlPlane, Release: cluster.Release, APIPort: cluster.APIPort,
+			CPUs: cluster.Pending.ControlPlane.CPUs, MemoryGiB: cluster.Pending.ControlPlane.MemoryGiB, DiskGiB: cluster.Pending.ControlPlane.DiskGiB,
+			TemplateYAML: cluster.Pending.ControlPlaneTemplate, FlannelVersion: cluster.Pending.FlannelVersion,
+		}
+		if err := c.createNode(ctx, node); err != nil {
+			return err
+		}
+	case work.startControlPlane:
+		// limactl start 会等模板里的探针全部通过，返回时 Kubernetes 已经可用。
+		if err := c.inst.Start(ctx, controlPlane); err != nil {
+			return err
+		}
+	default:
+		if err := c.waitControlPlane(ctx, controlPlane); err != nil {
+			return err
+		}
+	}
+
+	for i, kind := range work.addons {
+		if err := c.installAddon(ctx, name, controlPlane, kind, work.scripts[i]); err != nil {
+			return err
+		}
+	}
+
+	// 停着的工作节点分两种。加入过集群的直接启动就行；没加入过的，虚拟机里写的还是当初的加入令牌，
+	// 而令牌 24 小时后过期，启动了也加不进来：删掉实例，和别的缺的节点一起用新令牌重建。
+	var start []string
+	join := work.joinWorkers
+	for _, worker := range work.startWorkers {
+		joined, err := c.workerJoined(ctx, controlPlane, worker)
+		if err != nil {
+			return err
+		}
+		if joined {
+			start = append(start, worker)
+			continue
+		}
+		if err := c.deleteInstance(ctx, worker); err != nil {
+			return err
+		}
+		join = append(join, worker)
+	}
+	if len(start) > 0 {
+		c.setStep(name, stepStartWorkers, start...)
+		err := forEach(start, func(worker string) error { return c.inst.Start(ctx, worker) })
+		if err != nil {
+			return err
+		}
+	}
+	if len(join) > 0 {
+		if err := c.joinWorkers(ctx, name, join, work.freshWorkers); err != nil {
+			return err
+		}
+	}
+	c.update(name, markComplete)
+	return nil
+}
+
+// workerJoined 判断工作节点是否已经加入过集群：看控制面那边有没有它这个节点。
+func (c *ClusterService) workerJoined(ctx context.Context, controlPlane, worker string) (bool, error) {
+	hostname := c.hostname(ctx, worker)
+	if hostname == "" {
+		// Lima 给实例起的主机名就是这个形式。
+		hostname = "lima-" + worker
+	}
+	ctx, cancel := context.WithTimeout(ctx, opTimeout)
+	defer cancel()
+	joined, err := c.inst.client.K8sHasNode(ctx, controlPlane, hostname)
+	if err != nil {
+		return false, fmt.Errorf("check whether %s has joined the cluster: %w", worker, err)
+	}
+	return joined, nil
+}
+
+// waitControlPlane 等控制面里的 Kubernetes 可用。虚拟机刚起来时 SSH 可能还连不上，
+// 连接失败就隔一会儿再试，直到超时。
+func (c *ClusterService) waitControlPlane(ctx context.Context, controlPlane string) error {
+	ctx, cancel := context.WithTimeout(ctx, startTimeout)
+	defer cancel()
+	for {
+		err := c.inst.client.K8sWaitReady(ctx, controlPlane)
+		if err == nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("control plane %q did not become ready: %w", controlPlane, err)
+		case <-time.After(waitRetryInterval):
+		}
+	}
 }
 
 // AddWorkers 给集群增加工作节点。
@@ -678,6 +919,17 @@ func (c *ClusterService) addWorkers(ctx context.Context, name string, count int)
 	if !ok {
 		return fmt.Errorf("cluster %q does not exist", name)
 	}
+	names := nextWorkerNames(name, cluster.Workers, count)
+	return c.joinWorkers(ctx, name, names, names)
+}
+
+// joinWorkers 让控制面签发加入令牌，然后并行创建 names 这些工作节点。
+// fresh 是其中还没登记到集群里的名字，创建前要确认没有被别的实例占用。
+func (c *ClusterService) joinWorkers(ctx context.Context, name string, names, fresh []string) error {
+	cluster, ok := c.get(name)
+	if !ok {
+		return fmt.Errorf("cluster %q does not exist", name)
+	}
 
 	c.setStep(name, stepRequestJoinToken)
 	joinCtx, cancel := context.WithTimeout(ctx, opTimeout)
@@ -687,10 +939,9 @@ func (c *ClusterService) addWorkers(ctx context.Context, name string, count int)
 		return err
 	}
 
-	names := nextWorkerNames(name, cluster.Workers, count)
 	// 新节点的名字如果已经被别的实例占用，就不能登记：登记之后它会被当成集群的节点，
 	// 移除节点或删除集群时会被一起删掉。
-	clash, err := c.taken(ctx, names)
+	clash, err := c.taken(ctx, fresh)
 	if err != nil {
 		return err
 	}
@@ -705,7 +956,11 @@ func (c *ClusterService) addWorkers(ctx context.Context, name string, count int)
 			TemplateYAML: cluster.WorkerTemplate,
 		}
 		// 先登记再创建：即使中途失败，这个实例也归属于集群，删除集群时会一并清理。
-		c.update(name, func(cl *Cluster) { cl.Workers = append(cl.Workers, worker) })
+		c.update(name, func(cl *Cluster) {
+			if !contains(cl.Workers, worker) {
+				cl.Workers = append(cl.Workers, worker)
+			}
+		})
 		return c.createNode(ctx, node)
 	})
 }
@@ -1055,6 +1310,10 @@ func copyCluster(cluster *Cluster) Cluster {
 		for i, step := range cluster.Plan {
 			copied.Plan[i] = ClusterStep{ID: step.ID, Args: append([]string{}, step.Args...)}
 		}
+	}
+	if cluster.Pending != nil {
+		pending := *cluster.Pending
+		copied.Pending = &pending
 	}
 	if cluster.PhaseStartedAt != nil {
 		started := *cluster.PhaseStartedAt
