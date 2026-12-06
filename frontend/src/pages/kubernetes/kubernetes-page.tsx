@@ -7,6 +7,7 @@ import {
   PlayIcon,
   PlusIcon,
   RefreshCwIcon,
+  RotateCwIcon,
   SquareIcon,
   Trash2Icon,
 } from 'lucide-react'
@@ -257,6 +258,16 @@ function ClusterCard({ cluster, instances, operations, progress, highlighted, on
           )}
         </CardDescription>
         <CardAction className="flex items-center gap-1.5">
+          {cluster.incomplete && !busy && (
+            <Button
+              size="sm"
+              title={m.k8s.resumeHint}
+              onClick={() => run(m.k8s.actions.resume(cluster.name), () => ClusterService.Resume(cluster.name))}
+            >
+              <RotateCwIcon />
+              {m.k8s.resume}
+            </Button>
+          )}
           {running < existing && (
             <Button size="sm" disabled={busy} onClick={() => run(m.k8s.actions.start(cluster.name), () => ClusterService.Start(cluster.name))}>
               <PlayIcon />

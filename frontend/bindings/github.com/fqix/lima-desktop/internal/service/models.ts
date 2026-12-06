@@ -40,6 +40,11 @@ export interface Cluster {
     "incomplete": boolean;
 
     /**
+     * Pending 只在 Incomplete 时有值，见 PendingCreate。这个功能出现之前创建的集群没有它。
+     */
+    "pending"?: PendingCreate | null;
+
+    /**
      * 以下是运行期状态，不写入配置文件。
      */
     "phase": string;
@@ -263,6 +268,28 @@ export interface NodeSize {
     "cpus": number;
     "memoryGiB": number;
     "diskGiB": number;
+}
+
+/**
+ * PendingCreate 是创建请求里从别的字段还原不出来的那部分。创建没走完时留在集群记录里，
+ * 之后"继续创建"靠它补上缺的东西；创建完成后清掉。
+ */
+export interface PendingCreate {
+    /**
+     * Workers 是要求的工作节点总数。
+     */
+    "workers": number;
+    "controlPlane": NodeSize;
+
+    /**
+     * ControlPlaneTemplate 是创建控制面用的模板；为空时用 Lima 自带的 k8s 模板。
+     */
+    "controlPlaneTemplate": string;
+
+    /**
+     * FlannelVersion 不为空时覆盖模板默认的 flannel 版本。
+     */
+    "flannelVersion": string;
 }
 
 /**

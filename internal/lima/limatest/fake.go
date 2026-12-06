@@ -104,6 +104,14 @@ func (f *Fake) Fail(stderr string) { f.write("fail", stderr) }
 // FailOn 只让指定的子命令（例如 "create"）失败，并把 stderr 写到标准错误。
 func (f *Fake) FailOn(subcommand, stderr string) { f.write("fail-"+subcommand, stderr) }
 
+// ClearFailure 撤销 FailOn 对某个子命令的设置。
+func (f *Fake) ClearFailure(subcommand string) {
+	f.t.Helper()
+	if err := os.Remove(filepath.Join(f.dir, "fail-"+subcommand)); err != nil && !os.IsNotExist(err) {
+		f.t.Fatalf("clear failure of %s: %v", subcommand, err)
+	}
+}
+
 // SetStdout 设置 --version / list / watch 之外的命令的标准输出。
 func (f *Fake) SetStdout(content string) { f.write("stdout", content) }
 

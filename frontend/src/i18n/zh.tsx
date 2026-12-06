@@ -501,6 +501,8 @@ export const zh = {
           return '准备'
         case 'create-control-plane':
           return `创建并启动控制面 ${args[0]}`
+        case 'wait-control-plane':
+          return `等待控制面 ${args[0]} 就绪`
         case 'install-addon':
           return args[0] === 'csi' ? '安装存储（CSI）组件' : '安装 Ingress 组件'
         case 'prepare-workers':
@@ -527,6 +529,7 @@ export const zh = {
     },
     actions: {
       readNodes: (name: string) => `读取 ${name} 的节点`,
+      resume: (name: string) => `继续创建集群 ${name}`,
       removeWorker: (worker: string) => `移除节点 ${worker}`,
       delete: (name: string) => `删除集群 ${name}`,
       forget: (name: string) => `移除集群 ${name} 的记录`,
@@ -552,6 +555,8 @@ export const zh = {
     forgetConfirm: '移除记录',
     defaultRelease: '默认版本',
     incomplete: '创建未完成',
+    resume: '继续创建',
+    resumeHint: '从上次停下的地方接着做：缺的虚拟机补建，没装完的等它装完，然后补装组件、补齐工作节点。',
     nodesRunning: (running: number, total: number) => `${running}/${total} 个节点运行中`,
     connect: '连接',
     moreActions: (name: string) => `集群 ${name} 的更多操作`,

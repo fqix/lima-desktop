@@ -99,6 +99,15 @@ export function RemoveWorker(name: string, instance: string): $CancellablePromis
 }
 
 /**
+ * Resume 继续一个没有走完的创建：缺的虚拟机补建，停着的启动，还在自己往下装的等它装完，
+ * 然后补装组件、补齐工作节点。每一步都可以重复做，所以不需要知道上次停在了哪里。
+ * 和 Create 一样立即返回，进展通过 clusters:changed 事件推送。
+ */
+export function Resume(name: string): $CancellablePromise<void> {
+    return $Call.ByID(1735154569, name);
+}
+
+/**
  * Start 启动集群：先控制面，再工作节点。
  */
 export function Start(name: string): $CancellablePromise<void> {

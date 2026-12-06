@@ -189,9 +189,37 @@ func parseJoinCommand(output string) (JoinInfo, error) {
 	return JoinInfo{URL: "https://" + match[1], Token: match[2], CACertHash: match[3]}, nil
 }
 
+// k8sWaitReadyScript 一直等到控制面可用：kubeadm 已经生成 admin.conf，并且 CoreDNS 就绪。
+// 这和 k8s 模板自己的最后一个探针是同一个条件。虚拟机还在安装 kubectl 时命令会失败，继续等就行。
+const k8sWaitReadyScript = `set -u
+export KUBECONFIG=/etc/kubernetes/admin.conf
+until test -f "$KUBECONFIG" && kubectl wait -n kube-system --for=condition=available deploy/coredns --timeout=10s >/dev/null 2>&1; do
+  sleep 5
+done
+`
+
+// K8sWaitReady 等控制面上的 Kubernetes 装好并可用，一直等到 ctx 结束。
+// 用在控制面的虚拟机已经在运行、但不确定里面装完没有的时候（比如应用重启前开始的创建）。
+func (c *Client) K8sWaitReady(ctx context.Context, controlPlane string) error {
+	_, err := c.ShellScript(ctx, controlPlane, k8sWaitReadyScript)
+	return err
+}
+
 // K8sNodes 返回 `kubectl get nodes -o wide` 的输出。
 func (c *Client) K8sNodes(ctx context.Context, controlPlane string) (string, error) {
 	return c.Shell(ctx, controlPlane, "sudo", "kubectl", "--kubeconfig=/etc/kubernetes/admin.conf", "get", "nodes", "-o", "wide")
+}
+
+// K8sHasNode 判断名为 nodeName 的节点是否已经在集群里（加入过）。nodeName 是实例的主机名。
+func (c *Client) K8sHasNode(ctx context.Context, controlPlane, nodeName string) (bool, error) {
+	if !resourceNameRE.MatchString(nodeName) {
+		return false, fmt.Errorf("invalid node name %q", nodeName)
+	}
+	out, err := c.Shell(ctx, controlPlane, "sudo", "kubectl", "--kubeconfig=/etc/kubernetes/admin.conf", "get", "node", nodeName, "--ignore-not-found", "-o", "name")
+	if err != nil {
+		return false, err
+	}
+	return strings.TrimSpace(out) != "", nil
 }
 
 // K8sDeleteNode 把节点从集群里摘掉。nodeName 是 Kubernetes 里的节点名，也就是实例的主机名。

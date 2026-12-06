@@ -157,7 +157,7 @@ func TestFailedOperationKeepsItsPlan(t *testing.T) {
 	}
 
 	// 下一次操作开始时换成新的清单，旧的错误也清掉。
-	fake.FailOn("create", "")
+	fake.ClearFailure("create")
 	fake.SetList(listJSON("dev-cp"))
 	if err := c.Stop("dev"); err != nil {
 		t.Fatal(err)

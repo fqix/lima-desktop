@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { confirmByTyping, openPage } from './support'
+import { confirmByTyping, limactlCalls, openPage } from './support'
 
 // 假 limactl 让名字里带 e2e-fail 的实例启动失败（见 fake/limactl 的 start）。
 const CLUSTER = 'e2e-fail'
@@ -45,5 +45,58 @@ test('创建失败后，步骤清单标出停在哪一步，并能直接去看�
   await card.getByRole('button', { name: `集群 ${CLUSTER} 的更多操作` }).click()
   await page.getByRole('menuitem', { name: '删除集群…' }).click()
   await confirmByTyping(page, CLUSTER, '删除集群')
+  await expect(card).toHaveCount(0, { timeout: 30_000 })
+})
+
+test('创建中断后可以继续：补上没做完的步骤，集群变成可用', async ({ page }) => {
+  // 假 limactl 让 e2e-flaky-cp 第一次启动失败，第二次成功。
+  const name = 'e2e-flaky'
+  const nodes = [`${name}-cp`, `${name}-worker-1`]
+
+  await openPage(page, 'Kubernetes')
+  await page.getByRole('button', { name: '新建集群' }).first().click()
+  const wizard = page.getByRole('dialog', { name: '新建 Kubernetes 集群' })
+  const next = wizard.getByRole('button', { name: '下一步' })
+  await wizard.getByLabel('集群名称').fill(name)
+  await next.click()
+  await wizard.getByLabel('工作节点数').fill('1')
+  await next.click()
+  await next.click()
+  await next.click()
+  await wizard.getByRole('button', { name: '创建集群' }).click()
+  await expect(wizard).toBeHidden()
+
+  const card = page.locator('[data-slot="card"]').filter({ hasText: name })
+  await expect(card.getByText('上一次操作失败')).toBeVisible({ timeout: 30_000 })
+  await expect(card).toContainText('创建未完成')
+
+  // 继续创建：清单只列还要做的事——启动控制面，然后把没建的工作节点建出来。
+  await card.getByRole('button', { name: '继续创建' }).click()
+  const steps = card.getByRole('list', { name: '操作进度' })
+  await expect(steps.getByRole('listitem')).toContainText([
+    `启动控制面 ${nodes[0]}`,
+    '向控制面申请加入令牌',
+    `创建并加入 1 个工作节点：${nodes[1]}`,
+  ])
+  // 进行期间不能再点一次。
+  await expect(card.getByRole('button', { name: '继续创建' })).toHaveCount(0)
+
+  // 走完以后集群是完整的：两个节点都在运行，标记、错误和按钮都没有了。
+  await expect(card).toContainText('2/2 个节点运行中', { timeout: 30_000 })
+  await expect(card).not.toContainText('创建未完成')
+  await expect(card.getByText('上一次操作失败')).toHaveCount(0)
+  await expect(steps).toHaveCount(0)
+  await expect(card.getByRole('button', { name: '继续创建' })).toHaveCount(0)
+
+  // 工作节点是这次才建的；控制面没有重建，只是再启动了一次。
+  const calls = limactlCalls()
+  expect(calls.filter((call) => call.startsWith(`create --name=${nodes[0]} `))).toHaveLength(1)
+  expect(calls.filter((call) => call.startsWith(`create --name=${nodes[1]} `))).toHaveLength(1)
+  expect(calls.filter((call) => call === `start --timeout=30m0s ${nodes[0]}`)).toHaveLength(2)
+
+  // 收尾。
+  await card.getByRole('button', { name: `集群 ${name} 的更多操作` }).click()
+  await page.getByRole('menuitem', { name: '删除集群…' }).click()
+  await confirmByTyping(page, name, '删除集群')
   await expect(card).toHaveCount(0, { timeout: 30_000 })
 })

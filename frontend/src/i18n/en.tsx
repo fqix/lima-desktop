@@ -463,6 +463,8 @@ export const en: Messages = {
           return 'Prepare'
         case 'create-control-plane':
           return `Create and start control plane ${args[0]}`
+        case 'wait-control-plane':
+          return `Wait for control plane ${args[0]} to be ready`
         case 'install-addon':
           return args[0] === 'csi' ? 'Install the storage (CSI) component' : 'Install the Ingress component'
         case 'prepare-workers':
@@ -489,6 +491,7 @@ export const en: Messages = {
     },
     actions: {
       readNodes: (name) => `read the nodes of ${name}`,
+      resume: (name) => `resume creating cluster ${name}`,
       removeWorker: (worker) => `remove node ${worker}`,
       delete: (name) => `delete cluster ${name}`,
       forget: (name) => `remove the record of cluster ${name}`,
@@ -516,6 +519,9 @@ export const en: Messages = {
     forgetConfirm: 'Remove record',
     defaultRelease: 'Default version',
     incomplete: 'Creation incomplete',
+    resume: 'Resume creation',
+    resumeHint:
+      'Picks up where the creation stopped: creates the VMs that are missing, waits for the ones still setting up, then installs the components and adds the remaining workers.',
     nodesRunning: (running, total) => `${running}/${total} nodes running`,
     connect: 'Connect',
     moreActions: (name) => `More actions for cluster ${name}`,
