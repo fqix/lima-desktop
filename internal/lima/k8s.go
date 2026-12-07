@@ -99,6 +99,8 @@ type K8sNodeOptions struct {
 	FlannelVersion string
 	// Join, when not nil, makes the node join an existing cluster as a worker.
 	Join *JoinInfo
+	// Mounts are host directories mounted writable into the node.
+	Mounts []NodeMount
 }
 
 // ValidateK8sRelease checks how a release branch is written; an empty string means the default
@@ -138,6 +140,16 @@ func K8sNodeCreateOptions(node K8sNodeOptions) (CreateOptions, error) {
 		opts.Params["release"] = node.Release
 	}
 
+	// The k8s template has `mounts: []`; these are added to whatever the template in use has.
+	var mounts []string
+	for _, mount := range node.Mounts {
+		expr, err := mount.setExpression()
+		if err != nil {
+			return CreateOptions{}, err
+		}
+		mounts = append(mounts, expr)
+	}
+
 	if node.Join != nil {
 		if node.Join.URL == "" || node.Join.Token == "" || node.Join.CACertHash == "" {
 			return CreateOptions{}, errors.New("incomplete join information")
@@ -145,6 +157,7 @@ func K8sNodeCreateOptions(node K8sNodeOptions) (CreateOptions, error) {
 		opts.Params["url"] = node.Join.URL
 		opts.Params["token"] = node.Join.Token
 		opts.Params["discoveryTokenCaCertHash"] = node.Join.CACertHash
+		opts.Set = mounts
 		return opts, nil
 	}
 
@@ -165,6 +178,7 @@ func K8sNodeCreateOptions(node K8sNodeOptions) (CreateOptions, error) {
 		// on port 6443 of the host.
 		opts.Set = []string{fmt.Sprintf(`.portForwards += [{"guestPort": %d, "hostPort": %d}]`, K8sGuestAPIPort, node.APIPort)}
 	}
+	opts.Set = append(opts.Set, mounts...)
 	return opts, nil
 }
 

@@ -1,5 +1,6 @@
+import { existsSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
-import { confirmByTyping, createdTemplate, instanceRow, limactlCalls, openPage } from './support'
+import { addonScript, confirmByTyping, createdTemplate, instanceRow, limactlCalls, openPage, tmpPath } from './support'
 
 // These tests work on one cluster, in order: create with the wizard → membership on the
 // instances page → connect → refresh and node status → nodes cannot be renamed after a stop →
@@ -10,6 +11,9 @@ const CLUSTER = 'e2e-k8s'
 const API_PORT = '26443'
 const REPOSITORY = 'registry.cn-hangzhou.aliyuncs.com/google_containers'
 const NODES = [`${CLUSTER}-cp`, `${CLUSTER}-worker-1`, `${CLUSTER}-worker-2`]
+// Where the volumes are kept: a directory inside the nodes, mounted from one on the host.
+const DATA_DIR = '/data/volumes'
+const HOST_DIR = tmpPath('k8s volumes')
 
 function clusterCard(page: Page) {
   return page.locator('[data-slot="card"]').filter({ hasText: CLUSTER })
@@ -32,10 +36,23 @@ test('向导创建带镜像加速的多节点集群', async ({ page }) => {
   await wizard.getByLabel('工作节点数').fill('2')
   await next.click()
 
-  // Components: the CNI and the storage stay at their defaults (flannel, local-path); only the
-  // registry mirrors are turned on.
+  // Components: the CNI and the storage stay at their defaults (flannel, local-path).
   await expect(wizard.locator('#component-csi')).toContainText('local-path-provisioner')
-  await expect(wizard.getByText('/opt/local-path-provisioner')).toBeVisible()
+  // The storage directories: by default the data stays on each node's own disk, and the wizard
+  // says what that means. A system directory is not accepted as the data directory.
+  const dataDir = wizard.getByLabel('节点上的数据目录')
+  await expect(dataDir).toHaveAttribute('placeholder', '/opt/local-path-provisioner')
+  await expect(wizard.getByText(/不支持 ReadWriteMany/)).toBeVisible()
+  await dataDir.fill('/etc/volumes')
+  await expect(wizard.getByText('存储：数据目录必须是绝对路径，只能包含字母、数字和 . _ -，并且不能是系统目录')).toBeVisible()
+  await expect(next).toBeDisabled()
+  await dataDir.fill(DATA_DIR)
+  await expect(next).toBeEnabled()
+  // With a host directory the volumes are shared by all nodes.
+  await wizard.getByLabel('宿主机目录（可选）').fill(HOST_DIR)
+  await expect(wizard.getByText(/任何节点都能读写（支持 ReadWriteMany）/)).toBeVisible()
+  await expect(wizard.getByText(/chown 不生效/)).toBeVisible()
+  // The registry mirrors are turned on as well.
   await wizard.getByLabel('Kubernetes 核心镜像仓库').click()
   await page.getByRole('option', { name: '阿里云（minikube 国内镜像）' }).click()
   await wizard.getByLabel(/按仓库的镜像代理/).fill('docker.io=https://mirror.gcr.io')
@@ -51,6 +68,7 @@ test('向导创建带镜像加速的多节点集群', async ({ page }) => {
   await next.click()
 
   // Confirmation.
+  await expect(wizard.getByText(`数据目录 ${DATA_DIR}，挂载自本机的 ${HOST_DIR}（所有节点共享）`)).toBeVisible()
   await expect(wizard.getByText(`核心镜像仓库 ${REPOSITORY}`)).toBeVisible()
   await expect(wizard.getByText(`https://127.0.0.1:${API_PORT}`)).toBeVisible()
   await wizard.getByRole('button', { name: '创建集群' }).click()
@@ -92,6 +110,13 @@ test('向导创建带镜像加速的多节点集群', async ({ page }) => {
     expect(createOf(worker)).toContain('--param=token=abcdef.0123456789abcdef')
     expect(createOf(worker)).toContain('--param=url=https://192.168.104.3:6443')
   }
+  // Every node mounts the host directory at the data directory, and local-path is told that the
+  // data directory is one filesystem shared by all nodes. The app created the host directory.
+  for (const node of NODES) {
+    expect(createOf(node)).toContain(`.mounts += [{"location": ${JSON.stringify(HOST_DIR)}, "mountPoint": "${DATA_DIR}", "writable": true}]`)
+  }
+  expect(addonScript(NODES[0])).toContain(String.raw`\"sharedFileSystemPath\":\"${DATA_DIR}\"`)
+  expect(existsSync(HOST_DIR)).toBe(true)
   // The image mirrors are in the templates that were actually handed to limactl, and the workers
   // have the containerd mirror configuration too.
   expect(createdTemplate(NODES[0])).toContain(`imageRepository: "${REPOSITORY}"`)

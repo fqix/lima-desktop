@@ -151,8 +151,9 @@ func TestNormalizeComponents(t *testing.T) {
 		Ingress: ComponentChoice{ID: "custom", Version: "ignored", Manifests: []string{"https://example.com/ingress.yaml"}},
 	}, catalog)
 	want = ClusterComponents{
-		CNI:     ComponentChoice{ID: "cilium", Version: "1.20.5"},
-		CSI:     ComponentChoice{ID: "local-path", Version: "v0.0.30"},
+		CNI: ComponentChoice{ID: "cilium", Version: "1.20.5"},
+		// local-path gets its default data directory written out.
+		CSI:     ComponentChoice{ID: "local-path", Version: "v0.0.30", DataDir: "/opt/local-path-provisioner"},
 		Ingress: ComponentChoice{ID: "custom", Manifests: []string{"https://example.com/ingress.yaml"}},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {

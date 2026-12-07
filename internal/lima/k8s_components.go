@@ -71,6 +71,9 @@ type Component struct {
 	Description Text   `json:"description"`
 	// An empty DefaultVersion means this option has no version to choose.
 	DefaultVersion string `json:"defaultVersion"`
+	// DefaultDataDir is where the component keeps its volumes on a node by default. It is only set
+	// for components whose data directory can be chosen (see ComponentChoice.DataDir).
+	DefaultDataDir string `json:"defaultDataDir"`
 }
 
 // ComponentCatalog holds the components that can be chosen when creating a cluster.
@@ -87,6 +90,22 @@ type ComponentChoice struct {
 	Version string `json:"version"`
 	// Manifests is only used when ID is ComponentCustom: the manifest URLs to kubectl apply.
 	Manifests []string `json:"manifests"`
+	// DataDir and HostDir are only used by local-path-provisioner.
+	//
+	// DataDir is the directory on the nodes that volumes are kept in; empty means
+	// LocalPathDefaultDir.
+	//
+	// HostDir, when not empty, is a directory on the host that every node mounts writable at
+	// DataDir. Volumes are then kept on the host, shared by all nodes: they can be used from any
+	// node (ReadWriteMany included) and outlive the cluster. When empty, each node keeps its
+	// volumes on its own disk and a volume can only be used on the node it was created on.
+	//
+	// Tested on macOS (vz, virtiofs) with Lima 2.3.0 by TestE2EClusterSharedStorage: pods on two
+	// nodes read each other's files, also when not running as root. File ownership is not kept on
+	// such a mount: every file shows as 0:0 in the guest and chown succeeds without changing
+	// anything, so workloads that insist on owning their data directory do not work on it.
+	DataDir string `json:"dataDir"`
+	HostDir string `json:"hostDir"`
 }
 
 // ClusterComponents holds all the components chosen for a cluster.
@@ -148,6 +167,7 @@ func K8sComponentCatalog(flannelVersion string) ComponentCatalog {
 			},
 			{
 				ID: csiLocalPath, Name: same("local-path-provisioner"), DefaultVersion: "v0.0.38",
+				DefaultDataDir: LocalPathDefaultDir,
 				Description: Text{
 					ZH: "用节点本地目录动态供给 PV，并设为默认 StorageClass",
 					EN: "Dynamically provisions PVs from local directories on the nodes and becomes the default StorageClass",
@@ -206,6 +226,10 @@ func normalizeChoice(kind string, choice ComponentChoice, options []Component, f
 	}
 	if option == nil {
 		return ComponentChoice{}, fmt.Errorf("unknown %s component %q", kind, choice.ID)
+	}
+	choice, err := normalizeStorageDirs(kind, choice)
+	if err != nil {
+		return ComponentChoice{}, err
 	}
 
 	if choice.ID == ComponentCustom {
@@ -322,11 +346,9 @@ func AddonInstallScript(kind string, choice ComponentChoice) (string, error) {
 	case choice.ID == ComponentCustom:
 		lines = applyManifests(choice.Manifests)
 	case kind == ComponentCSI && choice.ID == csiLocalPath:
-		lines = []string{
-			`kubectl apply -f https://raw.githubusercontent.com/rancher/local-path-provisioner/` + choice.Version + `/deploy/local-path-storage.yaml`,
-			// Make it the default StorageClass; only then are PVCs without a storageClassName bound
-			// automatically.
-			`kubectl patch storageclass local-path -p '{"metadata":{"annotations":{"storageclass.kubernetes.io/is-default-class":"true"}}}'`,
+		var err error
+		if lines, err = localPathInstallScript(choice); err != nil {
+			return "", err
 		}
 	case kind == ComponentIngress && choice.ID == ingressTraefik:
 		lines = append(ensureHelm(),

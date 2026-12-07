@@ -20,6 +20,16 @@ export function limactlCalls(): string[] {
     .map((line) => line.replace(/^--tty=false /, ''))
 }
 
+// tmpPath returns a path inside the directory that server.mjs wipes before every run.
+export function tmpPath(...parts: string[]): string {
+  return path.join(here, '.tmp', ...parts)
+}
+
+// addonScript returns the latest component install script that was run in the instance.
+export function addonScript(instance: string): string {
+  return readFileSync(path.join(fakeState, `${instance}.addon.sh`), 'utf8')
+}
+
 // createdTemplate returns the template content that was handed to limactl on standard input
 // when the instance was created.
 export function createdTemplate(instance: string): string {
