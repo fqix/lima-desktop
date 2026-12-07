@@ -16,7 +16,7 @@ import { InstanceService, type Instance } from '@/lib/api'
 import { notifyError, notifyOk } from '@/lib/feedback'
 import { errorMessage } from '@/lib/format'
 
-// 快照名规则，与后端一致。
+// The rule for snapshot names, same as in the backend.
 const TAG_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 
 interface Props {
@@ -24,8 +24,8 @@ interface Props {
   onClose: () => void
 }
 
-// 对应 `limactl snapshot`。这个命令在 Lima 里还是实验性的，并且不是所有驱动都支持，
-// 不支持时把 limactl 的报错原样展示出来。
+// For `limactl snapshot`. The command is still experimental in Lima and not supported by every
+// driver; when it is not, the error of limactl is shown as it is.
 export function SnapshotDialog({ instance, onClose }: Props) {
   const m = useMessages()
   const { name } = instance

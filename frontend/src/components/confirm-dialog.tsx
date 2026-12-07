@@ -17,7 +17,8 @@ interface Props {
   title: string
   description: ReactNode
   confirmLabel: string
-  // 设置后，必须原样输入这段文字才能确认。用于删除这类不可恢复的操作。
+  // When set, this text has to be typed exactly to confirm. For operations that cannot be
+  // undone, such as deleting.
   requireText?: string
   destructive?: boolean
   onConfirm: () => void
@@ -41,7 +42,8 @@ export function ConfirmDialog({
   return (
     <AlertDialog open onOpenChange={(open) => !open && onClose()}>
       <AlertDialogContent
-        // 对话框默认把焦点放在"取消"按钮上；需要输入确认文字时，直接让输入框获得焦点。
+        // The dialog puts the focus on the "Cancel" button by default; when a confirmation text has to
+        // be typed, the input field gets the focus directly.
         onOpenAutoFocus={(event) => {
           if (inputRef.current) {
             event.preventDefault()

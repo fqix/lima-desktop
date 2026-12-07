@@ -16,13 +16,13 @@ import (
 	"github.com/fqix/lima-desktop/internal/lima"
 )
 
-// 推送给前端的事件名。
+// Names of the events pushed to the frontend.
 const (
 	eventInstancesChanged = "instances:changed"
 	eventInstanceProgress = "instance:progress"
 )
 
-// 实例上正在进行的操作，取值会原样给到前端。
+// Operations in progress on an instance. The values go to the frontend as they are.
 const (
 	opStarting   = "starting"
 	opStopping   = "stopping"
@@ -31,16 +31,18 @@ const (
 )
 
 const (
-	// 事件流之外的兜底轮询间隔，用来发现事件没有覆盖到的变化。
+	// Interval of the fallback poll next to the event stream; it picks up changes that no event
+	// covers.
 	pollInterval = 5 * time.Second
-	// 启动时事件很密集，合并这段时间内的刷新请求。
+	// Events come in bursts during a start; refresh requests within this time are merged.
 	refreshDebounce = 300 * time.Millisecond
 	listTimeout     = 30 * time.Second
-	// 首次启动要下载镜像并跑 provision 脚本，给足时间；比 limactl 自己的超时多留一点余量。
+	// A first start downloads the image and runs the provision scripts, so it gets plenty of time:
+	// a little more than the timeout of limactl itself.
 	startTimeout = lima.StartTimeout + 2*time.Minute
 	opTimeout    = 5 * time.Minute
 
-	// 应用退出时等内嵌终端结束的最长时间。
+	// How long to wait for the embedded terminals to end when the app quits.
 	terminalCloseTimeout = 3 * time.Second
 
 	watchBackoffMin = time.Second
@@ -48,22 +50,25 @@ const (
 )
 
 func init() {
-	// 注册事件的数据类型，binding 生成器据此为前端生成带类型的事件定义。
+	// Register the data types of the events; the binding generator uses them to generate typed
+	// event definitions for the frontend.
 	application.RegisterEvent[Snapshot](eventInstancesChanged)
 	application.RegisterEvent[Progress](eventInstanceProgress)
 }
 
-// Snapshot 是某一时刻的实例全貌。
+// Snapshot is the complete picture of the instances at one moment.
 type Snapshot struct {
 	Instances []lima.Instance `json:"instances"`
-	// Operations 记录正在执行操作的实例：实例名 -> 操作（starting / stopping / restarting / deleting）。
+	// Operations records the instances with an operation in progress: instance name -> operation
+	// (starting / stopping / restarting / deleting).
 	Operations map[string]string `json:"operations"`
-	// Progress 是正在执行操作的实例最近一次的启动进展：实例名 -> 进展。
-	// 有些步骤（安装软件、拉取镜像）一停就是几分钟，其间没有新的事件，所以这里一直留到操作结束。
+	// Progress holds the latest start progress of the instances with an operation in progress:
+	// instance name -> progress. Some steps (installing software, pulling images) sit for minutes
+	// without a new event, so it is kept until the operation ends.
 	Progress map[string]Progress `json:"progress"`
 }
 
-// Progress 是实例启动过程中的一步进展。
+// Progress is one step of progress while an instance starts.
 type Progress struct {
 	Instance    string `json:"instance"`
 	Step        int    `json:"step"`
@@ -72,42 +77,47 @@ type Progress struct {
 	Done        bool   `json:"done"`
 }
 
-// Info 描述 limactl 的可用情况。
+// Info describes whether limactl is available.
 type Info struct {
 	Available bool   `json:"available"`
 	Binary    string `json:"binary"`
 	Version   string `json:"version"`
 	Error     string `json:"error"`
-	// Platform 是应用运行的平台，形如 "darwin/arm64"；界面据此给出对应系统的安装方法。
+	// Platform is the platform the app runs on, such as "darwin/arm64"; the UI uses it to show the
+	// install instructions for that system.
 	Platform string `json:"platform"`
-	// Download 是找不到 limactl 时应用可以代为下载的 Lima；当前平台没有可下载的版本时为 nil。
+	// Download is the Lima that the app can download when no limactl is found; nil when there is
+	// no downloadable version for this platform.
 	Download *LimaDownload `json:"download"`
-	// Installing 表示 Lima 正在下载或安装，进度通过事件推送。
+	// Installing means Lima is being downloaded or installed; progress is pushed as events.
 	Installing bool `json:"installing"`
 }
 
-// InstanceService 向前端提供实例的查询、起停删，以及状态变化的实时推送。
+// InstanceService gives the frontend queries on instances, start / stop / delete, and live
+// pushes of state changes.
 type InstanceService struct {
-	// client 在找到 limactl 之前是 nil。它可能在运行中途由 InstallLima 设置，
-	// 所以要在持有 mu 时读写；ready 返回 nil 之后可以直接使用。
+	// client is nil until limactl is found. InstallLima may set it while the app is running, so it
+	// is read and written with mu held; once ready has returned nil it can be used directly.
 	client  *lima.Client
 	initErr error
 	emit    func(name string, data any)
 
-	// 下面几项在 ServiceStartup 里确定，之后不再改变。
-	// baseCtx 的生命周期与应用一致，后台循环和下载都从它派生。
+	// The following are set in ServiceStartup and never change afterwards.
+	// baseCtx lives as long as the app; the background loops and the download derive from it.
 	baseCtx context.Context
-	// limaDir 是应用自己下载的 Lima 存放的目录。
+	// limaDir is the directory holding the Lima that the app downloaded itself.
 	limaDir string
-	// release 是可供下载的 Lima；releaseErr 非空表示用户指定的发布信息有问题，此时不提供下载。
+	// release is the Lima that can be downloaded; a non-nil releaseErr means the release
+	// information the user supplied is wrong, and no download is offered.
 	release    lima.Release
 	releaseErr error
-	// ignoreSystemLima 为 true 时不使用系统里安装的 limactl。
+	// ignoreSystemLima set to true means a limactl installed on the system is not used.
 	ignoreSystemLima bool
-	// openTerminal 在系统终端里执行命令；测试里会替换掉。
+	// openTerminal runs a command in the system terminal; tests replace it.
 	openTerminal func(argv []string) error
-	// memberOf 返回实例所属的 Kubernetes 集群名，不属于任何集群时返回空。
-	// 实例服务本身不知道集群的存在，由 ClusterService 在创建时接上。
+	// memberOf returns the name of the Kubernetes cluster an instance belongs to, or an empty
+	// string when it belongs to none. The instance service itself knows nothing about clusters;
+	// ClusterService plugs this in when it is created.
 	memberOf func(instance string) string
 
 	cancel    context.CancelFunc
@@ -116,20 +126,21 @@ type InstanceService struct {
 
 	mu         sync.Mutex
 	operations map[string]string
-	// progress 是各实例最近一次的启动进展，操作结束时清掉。
+	// progress holds the latest start progress of each instance; it is cleared when the operation
+	// ends.
 	progress map[string]Progress
-	// installCancel 在下载 Lima 期间非空，调用它可以取消下载。
+	// installCancel is non-nil while Lima is being downloaded; calling it cancels the download.
 	installCancel context.CancelFunc
-	// closed 在应用开始退出后为 true，此后不再启动后台循环。
+	// closed is true once the app has started to quit; no background loop is started after that.
 	closed   bool
 	lastSent []byte
-	// dirs 缓存实例名 -> 实例目录，随实例列表刷新。
+	// dirs caches instance name -> instance directory and is refreshed with the instance list.
 	dirs map[string]string
 
 	terms terminals
 }
 
-// NewInstanceService 创建服务；limactl 的查找推迟到 ServiceStartup。
+// NewInstanceService creates the service; looking for limactl is left to ServiceStartup.
 func NewInstanceService() *InstanceService {
 	return &InstanceService{
 		emit: func(name string, data any) {
@@ -147,8 +158,8 @@ func NewInstanceService() *InstanceService {
 	}
 }
 
-// ServiceStartup 在应用启动时由 Wails 调用。
-// 找不到 limactl 不算启动失败：界面仍然打开，并通过 Info 告诉用户原因。
+// ServiceStartup is called by Wails when the app starts. Not finding limactl does not fail the
+// start: the window still opens, and Info tells the user why.
 func (s *InstanceService) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
 	s.baseCtx = ctx
 	s.configureLima()
@@ -162,7 +173,8 @@ func (s *InstanceService) ServiceStartup(ctx context.Context, _ application.Serv
 	return nil
 }
 
-// ServiceShutdown 在应用退出时由 Wails 调用，结束事件流子进程和后台循环。
+// ServiceShutdown is called by Wails when the app quits; it ends the event stream child
+// process and the background loops.
 func (s *InstanceService) ServiceShutdown() error {
 	s.mu.Lock()
 	s.closed = true
@@ -176,7 +188,8 @@ func (s *InstanceService) ServiceShutdown() error {
 	}
 	s.wg.Wait()
 
-	// 内嵌终端里的 shell 也要结束，否则会留下孤儿进程。
+	// The shells of the embedded terminals have to end too, or they would be left behind as
+	// orphans.
 	ctx, cancel := context.WithTimeout(context.Background(), terminalCloseTimeout)
 	defer cancel()
 	s.terms.closeAll(ctx)
@@ -189,7 +202,7 @@ func (s *InstanceService) startLoops(ctx context.Context, client *lima.Client) {
 	s.startLoopsLocked(ctx, client)
 }
 
-// startLoopsLocked 要在持有 mu 时调用。
+// startLoopsLocked has to be called with mu held.
 func (s *InstanceService) startLoopsLocked(ctx context.Context, client *lima.Client) {
 	s.client = client
 	ctx, s.cancel = context.WithCancel(ctx)
@@ -204,7 +217,7 @@ func (s *InstanceService) startLoopsLocked(ctx context.Context, client *lima.Cli
 	}()
 }
 
-// Info 返回 limactl 的路径和版本；不可用时带上原因。
+// Info returns the path and version of limactl, or the reason when it is not available.
 func (s *InstanceService) Info(ctx context.Context) Info {
 	s.mu.Lock()
 	client, initErr, installing := s.client, s.initErr, s.installCancel != nil
@@ -233,7 +246,7 @@ func (s *InstanceService) Info(ctx context.Context) Info {
 	return info
 }
 
-// List 返回当前的实例快照。
+// List returns the current snapshot of the instances.
 func (s *InstanceService) List(ctx context.Context) (Snapshot, error) {
 	if err := s.ready(); err != nil {
 		return Snapshot{}, err
@@ -241,35 +254,37 @@ func (s *InstanceService) List(ctx context.Context) (Snapshot, error) {
 	return s.snapshot(ctx)
 }
 
-// Start 启动实例，阻塞到 limactl 返回。
+// Start starts the instance and blocks until limactl returns.
 func (s *InstanceService) Start(ctx context.Context, name string) error {
 	return s.runOperation(ctx, name, opStarting, startTimeout, func(ctx context.Context) error {
 		return s.client.Start(ctx, name)
 	})
 }
 
-// Stop 停止实例。
+// Stop stops the instance.
 func (s *InstanceService) Stop(ctx context.Context, name string, force bool) error {
 	return s.runOperation(ctx, name, opStopping, opTimeout, func(ctx context.Context) error {
 		return s.client.Stop(ctx, name, force)
 	})
 }
 
-// Restart 重启实例。
+// Restart restarts the instance.
 func (s *InstanceService) Restart(ctx context.Context, name string) error {
 	return s.runOperation(ctx, name, opRestarting, startTimeout, func(ctx context.Context) error {
 		return s.client.Restart(ctx, name)
 	})
 }
 
-// Delete 删除实例及其磁盘，不可恢复；调用方负责事先向用户确认。
+// Delete deletes the instance and its disk, which cannot be undone; the caller is responsible
+// for asking the user first.
 func (s *InstanceService) Delete(ctx context.Context, name string, force bool) error {
 	return s.runOperation(ctx, name, opDeleting, opTimeout, func(ctx context.Context) error {
 		return s.client.Delete(ctx, name, force)
 	})
 }
 
-// runOperation 保证同一个实例同一时间只有一个操作，并在操作前后把最新状态推给前端。
+// runOperation makes sure an instance has only one operation at a time, and pushes the latest
+// state to the frontend before and after it.
 func (s *InstanceService) runOperation(ctx context.Context, name, op string, timeout time.Duration, fn func(context.Context) error) error {
 	if err := s.ready(); err != nil {
 		return err
@@ -298,7 +313,7 @@ func (s *InstanceService) beginOperation(name, op string) error {
 		return fmt.Errorf("instance %q is busy (%s)", name, current)
 	}
 	s.operations[name] = op
-	// 上一次操作留下的进展和这一次无关。
+	// Progress left over from the previous operation has nothing to do with this one.
 	delete(s.progress, name)
 	return nil
 }
@@ -344,7 +359,8 @@ func (s *InstanceService) snapshot(ctx context.Context) (Snapshot, error) {
 	return Snapshot{Instances: instances, Operations: operations, Progress: progress}, nil
 }
 
-// requestRefresh 请求后台循环重新拉取实例列表；已有待处理的请求时不重复排队。
+// requestRefresh asks the background loop to fetch the instance list again; a request that is
+// already pending is not queued twice.
 func (s *InstanceService) requestRefresh() {
 	select {
 	case s.refreshCh <- struct{}{}:
@@ -352,7 +368,8 @@ func (s *InstanceService) requestRefresh() {
 	}
 }
 
-// refreshLoop 在收到刷新请求或轮询到点时拉取实例列表，有变化才推送。
+// refreshLoop fetches the instance list on a refresh request or when the poll is due, and
+// pushes it only when something changed.
 func (s *InstanceService) refreshLoop(ctx context.Context) {
 	ticker := time.NewTicker(pollInterval)
 	defer ticker.Stop()
@@ -363,7 +380,7 @@ func (s *InstanceService) refreshLoop(ctx context.Context) {
 			return
 		case <-ticker.C:
 		case <-s.refreshCh:
-			// 等一小段时间，把紧随其后的请求合并成一次刷新。
+			// Wait a moment, so that requests following right behind are merged into one refresh.
 			select {
 			case <-ctx.Done():
 				return
@@ -404,7 +421,8 @@ func (s *InstanceService) refresh(ctx context.Context) {
 	}
 }
 
-// watchLoop 维持 `limactl watch` 事件流，进程异常退出时按退避间隔重连。
+// watchLoop keeps the `limactl watch` event stream alive and reconnects with a backoff when
+// the process exits unexpectedly.
 func (s *InstanceService) watchLoop(ctx context.Context) {
 	backoff := watchBackoffMin
 	for {
@@ -413,7 +431,8 @@ func (s *InstanceService) watchLoop(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		// 稳定运行过一段时间说明不是持续性故障，退避间隔归位。
+		// Having run steadily for a while means this is not a persistent failure, so the backoff is
+		// reset.
 		if time.Since(started) > watchBackoffMax {
 			backoff = watchBackoffMin
 		}
@@ -438,7 +457,8 @@ func (s *InstanceService) handleEvent(ev lima.Event) {
 			Done:        p.Done,
 		}
 		s.mu.Lock()
-		// 只记正在由本应用操作的实例；别处（命令行）启动的实例没有"操作结束"来清理它。
+		// Only instances that this app is operating on are recorded; one started elsewhere (on the
+		// command line) has no "operation ended" to clear it.
 		if _, busy := s.operations[ev.Instance]; busy {
 			s.progress[ev.Instance] = progress
 		}

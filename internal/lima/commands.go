@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-// 挂载方式：沿用模板默认、不挂载、只挂载指定目录。
+// How directories are mounted: as the template says, not at all, or only the listed ones.
 const (
 	MountDefault = ""
 	MountNone    = "none"
@@ -23,50 +23,51 @@ const (
 )
 
 var (
-	// 模板名形如 docker、fedora-45、experimental/rke2。
+	// Template names look like docker, fedora-45, experimental/rke2.
 	templateNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)*$`)
-	// vmType、arch、mountType、containerd 模式这类枚举值。
+	// Enumerated values such as vmType, arch, mountType and the containerd mode.
 	tokenRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_+.-]*$`)
-	// 网络名形如 vzNAT、lima:shared。
+	// Network names look like vzNAT, lima:shared.
 	networkRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9:_.-]*$`)
-	// 端口转发形如 8080:80、127.0.0.1:9090:9090,static=true。
+	// Port forwards look like 8080:80, 127.0.0.1:9090:9090,static=true.
 	portForwardRE = regexp.MustCompile(`^[A-Za-z0-9.:\[\],=_-]+$`)
 	paramKeyRE    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-	// 磁盘和网络的名字。
+	// Names of disks and networks.
 	resourceNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
-	// 容量形如 10G、10GiB、512M。
+	// Sizes look like 10G, 10GiB, 512M.
 	sizeRE = regexp.MustCompile(`^[0-9]+(?:\.[0-9]+)?[A-Za-z]{0,3}$`)
-	// 网络的模式、网关（形如 192.168.42.1/24）和网卡名。
+	// The mode, gateway (such as 192.168.42.1/24) and interface name of a network.
 	networkValueRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]*$`)
 )
 
-// Mount 是要挂载进虚拟机的一个宿主机目录。
+// Mount is a host directory to mount into the VM.
 type Mount struct {
 	Path     string `json:"path"`
 	Writable bool   `json:"writable"`
 }
 
-// Tuning 是 create / edit / clone 共用的规格与挂载参数；零值表示不修改。
+// Tuning holds the size and mount settings shared by create, edit and clone; zero values leave
+// a setting unchanged.
 type Tuning struct {
 	CPUs      int     `json:"cpus"`
 	MemoryGiB float64 `json:"memoryGiB"`
 	DiskGiB   float64 `json:"diskGiB"`
-	// MountMode 取 MountDefault / MountNone / MountCustom；为 MountCustom 时使用 Mounts。
+	// MountMode is MountDefault, MountNone or MountCustom; Mounts is used with MountCustom.
 	MountMode string  `json:"mountMode"`
 	Mounts    []Mount `json:"mounts"`
 	MountType string  `json:"mountType"`
-	// Networks 是额外的网络，例如 vzNAT、lima:shared。
+	// Networks are additional networks, for example vzNAT, lima:shared.
 	Networks []string `json:"networks"`
-	// Set 是 yq 表达式，对应 --set。
+	// Set holds yq expressions, passed as --set.
 	Set []string `json:"set"`
 }
 
-// CreateOptions 描述要新建的实例。Template 和 YAML 二选一。
+// CreateOptions describes the instance to create. Template and YAML are mutually exclusive.
 type CreateOptions struct {
 	Name string `json:"name"`
-	// Template 是内置模板名，例如 docker。
+	// Template is the name of a built-in template, for example docker.
 	Template string `json:"template"`
-	// YAML 是自定义模板的完整内容，经标准输入交给 limactl。
+	// YAML is the full content of a custom template, handed to limactl on standard input.
 	YAML string `json:"yaml"`
 	Tuning
 	VMType       string            `json:"vmType"`
@@ -78,18 +79,19 @@ type CreateOptions struct {
 	Params       map[string]string `json:"params"`
 }
 
-// Template 是 limactl 自带的一个模板。
+// Template is one of the templates that ship with limactl.
 type Template struct {
 	Name     string `json:"name"`
 	Location string `json:"location"`
-	// Category 和 Description 取自 Lima 随模板附带的 README；找不到时为空。
+	// Category and Description come from the README that Lima ships with its templates; they are
+	// empty when it cannot be found.
 	Category    string `json:"category"`
 	Description string `json:"description"`
-	// Recommended 表示 README 把它标成了重点支持的模板（Tier 1）。
+	// Recommended reports that the README lists the template as well supported (Tier 1).
 	Recommended bool `json:"recommended"`
 }
 
-// CreateDefaults 是新建向导需要的环境信息。
+// CreateDefaults is what the create wizard needs to know about the environment.
 type CreateDefaults struct {
 	Templates []Template `json:"templates"`
 	VMTypes   []string   `json:"vmTypes"`
@@ -99,7 +101,7 @@ type CreateDefaults struct {
 	DiskGiB   float64    `json:"diskGiB"`
 }
 
-// Disk 是 `limactl disk list --json` 的一行。
+// Disk is one row of `limactl disk list --json`.
 type Disk struct {
 	Name       string `json:"name"`
 	Size       int64  `json:"size"`
@@ -109,7 +111,7 @@ type Disk struct {
 	MountPoint string `json:"mountPoint"`
 }
 
-// Network 是 `limactl network list --json` 的一行。
+// Network is one row of `limactl network list --json`.
 type Network struct {
 	Name      string `json:"name"`
 	Mode      string `json:"mode"`
@@ -119,7 +121,7 @@ type Network struct {
 	Interface string `json:"interface"`
 }
 
-// NetworkOptions 描述要新建的网络。
+// NetworkOptions describes the network to create.
 type NetworkOptions struct {
 	Name      string `json:"name"`
 	Mode      string `json:"mode"`
@@ -127,9 +129,9 @@ type NetworkOptions struct {
 	Interface string `json:"interface"`
 }
 
-// ---- 新建实例 ----
+// ---- Creating instances ----
 
-// Create 新建实例但不启动。
+// Create creates an instance without starting it.
 func (c *Client) Create(ctx context.Context, opts CreateOptions) error {
 	args, stdin, err := createArgs(opts)
 	if err != nil {
@@ -139,7 +141,8 @@ func (c *Client) Create(ctx context.Context, opts CreateOptions) error {
 	return err
 }
 
-// Validate 让 limactl 检查模板（连同 --param / --set）是否合法，返回它的输出。
+// Validate has limactl check that the template (together with --param / --set) is valid, and
+// returns its output.
 func (c *Client) Validate(ctx context.Context, opts CreateOptions) (string, error) {
 	args := []string{"validate"}
 	args, err := appendParams(args, opts.Params)
@@ -152,7 +155,7 @@ func (c *Client) Validate(ctx context.Context, opts CreateOptions) (string, erro
 
 	locator, err := templateLocator(opts.Template)
 	if opts.YAML != "" {
-		// validate 只接受文件或 URL，自定义内容先落到临时文件。
+		// validate only takes a file or a URL, so custom content goes to a temporary file first.
 		file, ferr := writeTemp("lima-validate-*.yaml", opts.YAML)
 		if ferr != nil {
 			return "", ferr
@@ -167,7 +170,7 @@ func (c *Client) Validate(ctx context.Context, opts CreateOptions) (string, erro
 	return out, err
 }
 
-// TemplateYAML 返回内置模板的内容。
+// TemplateYAML returns the content of a built-in template.
 func (c *Client) TemplateYAML(ctx context.Context, name string) (string, error) {
 	locator, err := templateLocator(name)
 	if err != nil {
@@ -177,7 +180,8 @@ func (c *Client) TemplateYAML(ctx context.Context, name string) (string, error) 
 	return string(out), err
 }
 
-// CreateDefaults 从 `limactl info` 里取出模板列表、可用驱动和默认规格。
+// CreateDefaults reads the template list, the available drivers and the default sizes from
+// `limactl info`.
 func (c *Client) CreateDefaults(ctx context.Context) (CreateDefaults, error) {
 	out, err := c.run(ctx, "info")
 	if err != nil {
@@ -211,7 +215,7 @@ func createArgs(opts CreateOptions) (args []string, stdin io.Reader, err error) 
 			return nil, nil, fmt.Errorf("invalid value %q for %s", value, flag)
 		}
 	}
-	// 按固定顺序追加，保证生成的命令行稳定。
+	// Appended in a fixed order, so that the generated command line is stable.
 	if opts.VMType != "" {
 		args = append(args, "--vm-type="+opts.VMType)
 	}
@@ -247,8 +251,8 @@ func createArgs(opts CreateOptions) (args []string, stdin io.Reader, err error) 
 	return append(args, locator), nil, nil
 }
 
-// appendTuning 把规格与挂载参数转成命令行参数。所有值都用 --flag=value 的形式，
-// 这样即使值以 - 开头也不会被当成另一个参数。
+// appendTuning turns the size and mount settings into command-line arguments. Every value is
+// written as --flag=value, so that a value starting with - is not taken for another flag.
 func appendTuning(args []string, t Tuning) ([]string, error) {
 	if t.CPUs < 0 || t.MemoryGiB < 0 || t.DiskGiB < 0 {
 		return nil, errors.New("cpus, memory and disk must not be negative")
@@ -308,7 +312,8 @@ func mountSpec(m Mount) (string, error) {
 	if !filepath.IsAbs(path) && path != "~" && !strings.HasPrefix(path, "~/") {
 		return "", fmt.Errorf("mount path %q must be absolute or start with ~", path)
 	}
-	// --mount-only 是逗号分隔的列表，路径里的逗号会被拆开；冒号用来分隔 :w 后缀。
+	// --mount-only is a comma-separated list, so a comma in a path would split it; the colon
+	// separates the :w suffix.
 	if strings.ContainsAny(path, ",:") {
 		return "", fmt.Errorf("mount path %q must not contain ',' or ':'", path)
 	}
@@ -371,7 +376,8 @@ func parseCreateDefaults(data []byte) (CreateDefaults, error) {
 		defaults.VMTypes = []string{}
 	}
 	for _, t := range info.Templates {
-		// 以 _ 开头的是给其他模板引用的片段（_default/mounts、_images/...），不能单独创建实例。
+		// Names starting with _ are fragments for other templates to include (_default/mounts,
+		// _images/...); no instance can be created from them alone.
 		if strings.HasPrefix(t.Name, "_") {
 			continue
 		}
@@ -380,7 +386,8 @@ func parseCreateDefaults(data []byte) (CreateDefaults, error) {
 	return defaults, nil
 }
 
-// parseGiB 把 "4GiB"、"512MiB" 这样的容量换算成 GiB；无法识别时返回 0。
+// parseGiB converts a size such as "4GiB" or "512MiB" to GiB; it returns 0 for what it cannot
+// parse.
 func parseGiB(s string) float64 {
 	units := []struct {
 		suffix string
@@ -398,9 +405,10 @@ func parseGiB(s string) float64 {
 	return 0
 }
 
-// ---- 实例上的其他操作 ----
+// ---- Other operations on an instance ----
 
-// Protect 保护实例，使 `limactl delete` 拒绝删除它；enable 为 false 时取消保护。
+// Protect protects the instance, which makes `limactl delete` refuse to delete it; enable set
+// to false removes the protection.
 func (c *Client) Protect(ctx context.Context, name string, enable bool) error {
 	sub := "protect"
 	if !enable {
@@ -409,22 +417,23 @@ func (c *Client) Protect(ctx context.Context, name string, enable bool) error {
 	return c.runNamed(ctx, sub, name)
 }
 
-// Clone 把 oldName 复制成一个新实例 newName。
+// Clone copies oldName into a new instance called newName.
 func (c *Client) Clone(ctx context.Context, oldName, newName string) error {
 	return c.runNamed(ctx, "clone", oldName, newName)
 }
 
-// Rename 重命名实例。
+// Rename renames the instance.
 func (c *Client) Rename(ctx context.Context, oldName, newName string) error {
 	return c.runNamed(ctx, "rename", oldName, newName)
 }
 
-// FactoryReset 把实例恢复到刚创建时的状态，磁盘上的改动全部丢失。
+// FactoryReset returns the instance to the state it was created in; every change on its disk
+// is lost.
 func (c *Client) FactoryReset(ctx context.Context, name string) error {
 	return c.runNamed(ctx, "factory-reset", name)
 }
 
-// Autostart 设置实例是否随系统登录自动启动。
+// Autostart sets whether the instance starts when the user logs in.
 func (c *Client) Autostart(ctx context.Context, name string, enable bool) error {
 	action := "enable"
 	if !enable {
@@ -437,7 +446,7 @@ func (c *Client) Autostart(ctx context.Context, name string, enable bool) error 
 	return err
 }
 
-// Edit 修改实例的规格与挂载；实例需要处于停止状态。
+// Edit changes the size and mounts of the instance, which has to be stopped.
 func (c *Client) Edit(ctx context.Context, name string, t Tuning) error {
 	if err := ValidateName(name); err != nil {
 		return err
@@ -453,8 +462,9 @@ func (c *Client) Edit(ctx context.Context, name string, t Tuning) error {
 	return err
 }
 
-// Tunnel 建立到实例网络的 SOCKS 隧道，返回 limactl 给出的使用说明。
-// 隧道由 limactl 拉起的后台 ssh 进程维持，实例停止后自动结束。
+// Tunnel opens a SOCKS tunnel into the network of the instance and returns the instructions
+// limactl prints. The tunnel is kept up by a background ssh process that limactl starts; it
+// ends when the instance stops.
 func (c *Client) Tunnel(ctx context.Context, name string) (string, error) {
 	if err := ValidateName(name); err != nil {
 		return "", err
@@ -463,7 +473,7 @@ func (c *Client) Tunnel(ctx context.Context, name string) (string, error) {
 	return string(out), err
 }
 
-// Screenshot 把实例显示器的画面保存为 PNG 文件。
+// Screenshot saves what the display of the instance shows as a PNG file.
 func (c *Client) Screenshot(ctx context.Context, name, output string) error {
 	if err := ValidateName(name); err != nil {
 		return err
@@ -475,7 +485,8 @@ func (c *Client) Screenshot(ctx context.Context, name, output string) error {
 	return err
 }
 
-// Copy 在宿主机和实例之间拷贝文件；实例里的路径写成 "实例名:路径"。
+// Copy copies files between the host and instances; a path inside an instance is written as
+// "instance:path".
 func (c *Client) Copy(ctx context.Context, sources []string, target string, recursive bool) (string, error) {
 	if len(sources) == 0 || target == "" {
 		return "", errors.New("copy needs at least one source and a target")
@@ -484,7 +495,7 @@ func (c *Client) Copy(ctx context.Context, sources []string, target string, recu
 	if recursive {
 		args = append(args, "--recursive")
 	}
-	// -- 之后的内容一律按路径处理，避免以 - 开头的文件名被当成参数。
+	// Everything after -- is a path, so a file name starting with - is not taken for a flag.
 	args = append(args, "--")
 	for _, path := range append(append([]string{}, sources...), target) {
 		if path == "" {
@@ -495,7 +506,8 @@ func (c *Client) Copy(ctx context.Context, sources []string, target string, recu
 	return c.runCombined(ctx, args...)
 }
 
-// ShellCommand 返回进入实例交互式 shell 的完整命令行，供外部终端执行。
+// ShellCommand returns the full command line that opens an interactive shell in the instance,
+// for an external terminal to run.
 func (c *Client) ShellCommand(name string) ([]string, error) {
 	if err := ValidateName(name); err != nil {
 		return nil, err
@@ -503,9 +515,9 @@ func (c *Client) ShellCommand(name string) ([]string, error) {
 	return []string{c.bin, "shell", name}, nil
 }
 
-// ---- 快照 ----
+// ---- Snapshots ----
 
-// SnapshotList 返回 `limactl snapshot list` 的表格输出。
+// SnapshotList returns the table printed by `limactl snapshot list`.
 func (c *Client) SnapshotList(ctx context.Context, name string) (string, error) {
 	if err := ValidateName(name); err != nil {
 		return "", err
@@ -514,7 +526,7 @@ func (c *Client) SnapshotList(ctx context.Context, name string) (string, error) 
 	return string(out), err
 }
 
-// SnapshotTags 返回实例已有的快照名。
+// SnapshotTags returns the names of the snapshots the instance has.
 func (c *Client) SnapshotTags(ctx context.Context, name string) ([]string, error) {
 	if err := ValidateName(name); err != nil {
 		return nil, err
@@ -526,7 +538,7 @@ func (c *Client) SnapshotTags(ctx context.Context, name string) ([]string, error
 	return strings.Fields(string(out)), nil
 }
 
-// Snapshot 对快照执行 create / apply / delete。
+// Snapshot runs create, apply or delete on a snapshot.
 func (c *Client) Snapshot(ctx context.Context, action, name, tag string) error {
 	switch action {
 	case "create", "apply", "delete":
@@ -543,9 +555,9 @@ func (c *Client) Snapshot(ctx context.Context, action, name, tag string) error {
 	return err
 }
 
-// ---- 磁盘 ----
+// ---- Disks ----
 
-// Disks 返回 Lima 管理的独立磁盘。
+// Disks returns the standalone disks that Lima manages.
 func (c *Client) Disks(ctx context.Context) ([]Disk, error) {
 	out, err := c.run(ctx, "disk", "list", "--json")
 	if err != nil {
@@ -558,7 +570,7 @@ func (c *Client) Disks(ctx context.Context) ([]Disk, error) {
 	return disks, nil
 }
 
-// DiskCreate 新建磁盘；format 为空时用 limactl 的默认格式。
+// DiskCreate creates a disk; an empty format means the default of limactl.
 func (c *Client) DiskCreate(ctx context.Context, name, size, format string) error {
 	if err := validateResource("disk", name); err != nil {
 		return err
@@ -577,7 +589,7 @@ func (c *Client) DiskCreate(ctx context.Context, name, size, format string) erro
 	return err
 }
 
-// DiskResize 调整磁盘容量。
+// DiskResize changes the size of a disk.
 func (c *Client) DiskResize(ctx context.Context, name, size string) error {
 	if err := validateResource("disk", name); err != nil {
 		return err
@@ -589,7 +601,7 @@ func (c *Client) DiskResize(ctx context.Context, name, size string) error {
 	return err
 }
 
-// DiskDelete 删除磁盘；force 为 true 时即使被实例占用也删除。
+// DiskDelete deletes a disk; with force it is deleted even while an instance uses it.
 func (c *Client) DiskDelete(ctx context.Context, name string, force bool) error {
 	if err := validateResource("disk", name); err != nil {
 		return err
@@ -602,7 +614,7 @@ func (c *Client) DiskDelete(ctx context.Context, name string, force bool) error 
 	return err
 }
 
-// DiskUnlock 解除磁盘上残留的占用锁。
+// DiskUnlock removes a stale in-use lock from a disk.
 func (c *Client) DiskUnlock(ctx context.Context, name string) error {
 	if err := validateResource("disk", name); err != nil {
 		return err
@@ -611,7 +623,7 @@ func (c *Client) DiskUnlock(ctx context.Context, name string) error {
 	return err
 }
 
-// DiskImport 把已有的磁盘镜像文件导入为 Lima 磁盘。
+// DiskImport imports an existing disk image file as a Lima disk.
 func (c *Client) DiskImport(ctx context.Context, name, file string) error {
 	if err := validateResource("disk", name); err != nil {
 		return err
@@ -623,9 +635,9 @@ func (c *Client) DiskImport(ctx context.Context, name, file string) error {
 	return err
 }
 
-// ---- 网络 ----
+// ---- Networks ----
 
-// Networks 返回 Lima 的网络定义。
+// Networks returns the networks defined in Lima.
 func (c *Client) Networks(ctx context.Context) ([]Network, error) {
 	out, err := c.run(ctx, "network", "list", "--json")
 	if err != nil {
@@ -638,7 +650,7 @@ func (c *Client) Networks(ctx context.Context) ([]Network, error) {
 	return networks, nil
 }
 
-// NetworkCreate 新建网络。
+// NetworkCreate creates a network.
 func (c *Client) NetworkCreate(ctx context.Context, opts NetworkOptions) error {
 	if err := validateResource("network", opts.Name); err != nil {
 		return err
@@ -659,7 +671,7 @@ func (c *Client) NetworkCreate(ctx context.Context, opts NetworkOptions) error {
 	return err
 }
 
-// NetworkDelete 删除网络。limactl 目前要求必须带 --force。
+// NetworkDelete deletes a network. limactl currently insists on --force.
 func (c *Client) NetworkDelete(ctx context.Context, name string) error {
 	if err := validateResource("network", name); err != nil {
 		return err
@@ -668,9 +680,10 @@ func (c *Client) NetworkDelete(ctx context.Context, name string) error {
 	return err
 }
 
-// ---- 维护与诊断 ----
+// ---- Maintenance and diagnostics ----
 
-// Prune 清理下载缓存等不再需要的对象；keepReferred 为 true 时保留仍被实例或模板引用的对象。
+// Prune removes objects that are no longer needed, such as the download cache; with
+// keepReferred, objects that an instance or a template still refers to are kept.
 func (c *Client) Prune(ctx context.Context, keepReferred bool) (string, error) {
 	args := []string{"prune"}
 	if keepReferred {
@@ -679,24 +692,25 @@ func (c *Client) Prune(ctx context.Context, keepReferred bool) (string, error) {
 	return c.runCombined(ctx, args...)
 }
 
-// InfoJSON 返回 `limactl info` 的原始 JSON。
+// InfoJSON returns the raw JSON of `limactl info`.
 func (c *Client) InfoJSON(ctx context.Context) (string, error) {
 	out, err := c.run(ctx, "info")
 	return string(out), err
 }
 
-// Sudoers 返回应写入 /etc/sudoers.d/lima 的内容。
+// Sudoers returns the content that belongs in /etc/sudoers.d/lima.
 func (c *Client) Sudoers(ctx context.Context) (string, error) {
 	out, err := c.run(ctx, "sudoers")
 	return string(out), err
 }
 
-// SudoersCheck 检查现有的 sudoers 文件是否与网络配置一致，返回 limactl 的输出。
+// SudoersCheck checks whether the existing sudoers file matches the network configuration, and
+// returns the output of limactl.
 func (c *Client) SudoersCheck(ctx context.Context) (string, error) {
 	return c.runCombined(ctx, "sudoers", "--check")
 }
 
-// ---- 辅助 ----
+// ---- Helpers ----
 
 func (c *Client) runNamed(ctx context.Context, sub string, names ...string) error {
 	for _, name := range names {
@@ -708,7 +722,7 @@ func (c *Client) runNamed(ctx context.Context, sub string, names ...string) erro
 	return err
 }
 
-// runInput 与 run 相同，但把 stdin 接到子进程的标准输入。
+// runInput is run with stdin connected to the standard input of the child process.
 func (c *Client) runInput(ctx context.Context, stdin io.Reader, args ...string) ([]byte, error) {
 	cmd := c.command(ctx, args...)
 	var stdout bytes.Buffer
@@ -725,7 +739,8 @@ func (c *Client) runInput(ctx context.Context, stdin io.Reader, args ...string) 
 	return stdout.Bytes(), nil
 }
 
-// runCombined 用于结果主要写在日志里的命令：成功时把标准输出和标准错误一起返回。
+// runCombined is for commands whose result is mostly in their log: on success it returns
+// standard output and standard error together.
 func (c *Client) runCombined(ctx context.Context, args ...string) (string, error) {
 	cmd := c.command(ctx, args...)
 	var out bytes.Buffer
@@ -747,7 +762,7 @@ func validateResource(kind, name string) error {
 	return nil
 }
 
-// decodeStream 把依次排列的 JSON 对象解码进 *[]T。
+// decodeStream decodes a sequence of JSON objects into *[]T.
 func decodeStream[T any](data []byte, out *[]T) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	for {

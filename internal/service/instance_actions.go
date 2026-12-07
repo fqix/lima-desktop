@@ -12,7 +12,8 @@ import (
 	"github.com/fqix/lima-desktop/internal/lima"
 )
 
-// 第一期之外的实例操作，取值同样会原样给到前端。
+// The instance operations beyond the first milestone; these values go to the frontend as they
+// are too.
 const (
 	opCreating     = "creating"
 	opCloning      = "cloning"
@@ -23,24 +24,28 @@ const (
 	opSnapshotting = "snapshotting"
 )
 
-// ValidateResult 是模板校验的结果；不合法时 Output 里是 limactl 给出的原因。
+// ValidateResult is the result of validating a template; when it is not valid, Output holds
+// the reason limactl gave.
 type ValidateResult struct {
 	OK     bool   `json:"ok"`
 	Output string `json:"output"`
 }
 
-// CopyRequest 描述一次宿主机与实例之间的文件拷贝。
+// CopyRequest describes one copy of files between the host and an instance.
 type CopyRequest struct {
 	Instance string `json:"instance"`
-	// Upload 为 true 表示从宿主机拷进实例，否则从实例拷到宿主机。
+	// Upload set to true copies from the host into the instance, otherwise from the instance to
+	// the host.
 	Upload bool `json:"upload"`
-	// HostPaths 是宿主机上的路径：上传时可以有多个来源，下载时只取第一个作为目标。
+	// HostPaths are paths on the host: an upload can have several sources, a download only takes
+	// the first one as its target.
 	HostPaths []string `json:"hostPaths"`
 	GuestPath string   `json:"guestPath"`
 	Recursive bool     `json:"recursive"`
 }
 
-// CreateDefaults 返回新建向导需要的模板列表、可用驱动和默认规格。
+// CreateDefaults returns the template list, the available drivers and the default sizes that
+// the create wizard needs.
 func (s *InstanceService) CreateDefaults(ctx context.Context) (lima.CreateDefaults, error) {
 	ctx, cancel, err := s.withClient(ctx, listTimeout)
 	if err != nil {
@@ -50,7 +55,8 @@ func (s *InstanceService) CreateDefaults(ctx context.Context) (lima.CreateDefaul
 	return s.client.CreateDefaults(ctx)
 }
 
-// TemplateYAML 返回内置模板的内容，供向导里查看或作为自定义模板的起点。
+// TemplateYAML returns the content of a built-in template, for the wizard to show or to start
+// a custom template from.
 func (s *InstanceService) TemplateYAML(ctx context.Context, name string) (string, error) {
 	ctx, cancel, err := s.withClient(ctx, listTimeout)
 	if err != nil {
@@ -60,7 +66,7 @@ func (s *InstanceService) TemplateYAML(ctx context.Context, name string) (string
 	return s.client.TemplateYAML(ctx, name)
 }
 
-// ValidateTemplate 在真正创建之前让 limactl 检查模板和参数。
+// ValidateTemplate has limactl check the template and the settings before anything is created.
 func (s *InstanceService) ValidateTemplate(ctx context.Context, opts lima.CreateOptions) (ValidateResult, error) {
 	ctx, cancel, err := s.withClient(ctx, opTimeout)
 	if err != nil {
@@ -74,7 +80,7 @@ func (s *InstanceService) ValidateTemplate(ctx context.Context, opts lima.Create
 	return ValidateResult{OK: true, Output: out}, nil
 }
 
-// Create 新建实例；start 为 true 时创建完接着启动。
+// Create creates an instance; with start it is started right after.
 func (s *InstanceService) Create(ctx context.Context, opts lima.CreateOptions, start bool) error {
 	if err := s.requireUnreserved(opts.Name); err != nil {
 		return err
@@ -82,7 +88,8 @@ func (s *InstanceService) Create(ctx context.Context, opts lima.CreateOptions, s
 	return s.create(ctx, opts, start)
 }
 
-// create 是不检查"名字是否留给了集群"的 Create，集群服务创建自己的节点时用。
+// create is Create without the check that the name is reserved for a cluster; the cluster
+// service uses it to create its own nodes.
 func (s *InstanceService) create(ctx context.Context, opts lima.CreateOptions, start bool) error {
 	return s.runOperation(ctx, opts.Name, opCreating, startTimeout, func(ctx context.Context) error {
 		if err := s.client.Create(ctx, opts); err != nil {
@@ -97,7 +104,7 @@ func (s *InstanceService) create(ctx context.Context, opts lima.CreateOptions, s
 	})
 }
 
-// Clone 把实例 name 复制成 newName。复制期间两个名字都被占用。
+// Clone copies the instance name into newName. Both names are busy while it runs.
 func (s *InstanceService) Clone(ctx context.Context, name, newName string) error {
 	if err := s.requireUnreserved(newName); err != nil {
 		return err
@@ -109,7 +116,8 @@ func (s *InstanceService) Clone(ctx context.Context, name, newName string) error
 	})
 }
 
-// Rename 重命名实例。集群按名字记录自己的节点，节点改名后集群就找不到它了，所以集群节点不允许重命名。
+// Rename renames the instance. A cluster records its nodes by name and would lose a node that
+// is renamed, so the nodes of a cluster cannot be renamed.
 func (s *InstanceService) Rename(ctx context.Context, name, newName string) error {
 	if cluster := s.memberOf(name); cluster != "" {
 		return fmt.Errorf("instance %q is a node of cluster %q and cannot be renamed", name, cluster)
@@ -122,35 +130,37 @@ func (s *InstanceService) Rename(ctx context.Context, name, newName string) erro
 	})
 }
 
-// FactoryReset 把实例恢复到刚创建时的状态，不可恢复；调用方负责事先向用户确认。
+// FactoryReset returns the instance to the state it was created in, which cannot be undone;
+// the caller is responsible for asking the user first.
 func (s *InstanceService) FactoryReset(ctx context.Context, name string) error {
 	return s.runOperation(ctx, name, opResetting, opTimeout, func(ctx context.Context) error {
 		return s.client.FactoryReset(ctx, name)
 	})
 }
 
-// SetProtected 设置实例是否受保护（受保护的实例不能被删除）。
+// SetProtected sets whether the instance is protected (a protected instance cannot be
+// deleted).
 func (s *InstanceService) SetProtected(ctx context.Context, name string, protected bool) error {
 	return s.runOperation(ctx, name, opUpdating, opTimeout, func(ctx context.Context) error {
 		return s.client.Protect(ctx, name, protected)
 	})
 }
 
-// SetAutostart 设置实例是否随系统登录自动启动。
+// SetAutostart sets whether the instance starts when the user logs in.
 func (s *InstanceService) SetAutostart(ctx context.Context, name string, enabled bool) error {
 	return s.runOperation(ctx, name, opUpdating, opTimeout, func(ctx context.Context) error {
 		return s.client.Autostart(ctx, name, enabled)
 	})
 }
 
-// Edit 修改实例的规格与挂载。
+// Edit changes the size and mounts of the instance.
 func (s *InstanceService) Edit(ctx context.Context, name string, tuning lima.Tuning) error {
 	return s.runOperation(ctx, name, opEditing, opTimeout, func(ctx context.Context) error {
 		return s.client.Edit(ctx, name, tuning)
 	})
 }
 
-// SnapshotList 返回实例的快照列表（limactl 的表格输出）。
+// SnapshotList returns the snapshot list of the instance (the table limactl prints).
 func (s *InstanceService) SnapshotList(ctx context.Context, name string) (string, error) {
 	ctx, cancel, err := s.withClient(ctx, listTimeout)
 	if err != nil {
@@ -160,7 +170,7 @@ func (s *InstanceService) SnapshotList(ctx context.Context, name string) (string
 	return s.client.SnapshotList(ctx, name)
 }
 
-// SnapshotTags 返回实例已有的快照名。
+// SnapshotTags returns the names of the snapshots the instance has.
 func (s *InstanceService) SnapshotTags(ctx context.Context, name string) ([]string, error) {
 	ctx, cancel, err := s.withClient(ctx, listTimeout)
 	if err != nil {
@@ -177,14 +187,15 @@ func (s *InstanceService) SnapshotTags(ctx context.Context, name string) ([]stri
 	return tags, nil
 }
 
-// Snapshot 对实例的快照执行 create / apply / delete。
+// Snapshot runs create, apply or delete on a snapshot of the instance.
 func (s *InstanceService) Snapshot(ctx context.Context, name, action, tag string) error {
 	return s.runOperation(ctx, name, opSnapshotting, startTimeout, func(ctx context.Context) error {
 		return s.client.Snapshot(ctx, action, name, tag)
 	})
 }
 
-// Tunnel 建立到实例网络的 SOCKS 隧道，返回 limactl 给出的使用说明。
+// Tunnel opens a SOCKS tunnel into the network of the instance and returns the instructions
+// limactl prints.
 func (s *InstanceService) Tunnel(ctx context.Context, name string) (string, error) {
 	ctx, cancel, err := s.withClient(ctx, opTimeout)
 	if err != nil {
@@ -194,7 +205,8 @@ func (s *InstanceService) Tunnel(ctx context.Context, name string) (string, erro
 	return s.client.Tunnel(ctx, name)
 }
 
-// Screenshot 截取实例显示器的画面，返回可直接用于 <img> 的 data URL。
+// Screenshot captures what the display of the instance shows and returns a data URL that can
+// be used in an <img> directly.
 func (s *InstanceService) Screenshot(ctx context.Context, name string) (string, error) {
 	ctx, cancel, err := s.withClient(ctx, opTimeout)
 	if err != nil {
@@ -219,7 +231,7 @@ func (s *InstanceService) Screenshot(ctx context.Context, name string) (string, 
 	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(data), nil
 }
 
-// Copy 在宿主机和实例之间拷贝文件，返回 limactl 的输出。
+// Copy copies files between the host and an instance and returns the output of limactl.
 func (s *InstanceService) Copy(ctx context.Context, req CopyRequest) (string, error) {
 	sources, target, err := copyArgs(req)
 	if err != nil {
@@ -233,7 +245,7 @@ func (s *InstanceService) Copy(ctx context.Context, req CopyRequest) (string, er
 	return s.client.Copy(ctx, sources, target, req.Recursive)
 }
 
-// OpenShell 在系统终端里打开实例的交互式 shell。
+// OpenShell opens an interactive shell of the instance in the system terminal.
 func (s *InstanceService) OpenShell(name string) error {
 	if err := s.ready(); err != nil {
 		return err
@@ -267,8 +279,9 @@ func copyArgs(req CopyRequest) (sources []string, target string, err error) {
 	return []string{guest}, req.HostPaths[0], nil
 }
 
-// requireUnreserved 拒绝使用已经登记为某个集群节点的名字，即使对应的虚拟机现在并不存在。
-// 集群按名字认自己的节点，并且会把名下的实例整个删掉，所以这样的名字只能由集群自己来创建。
+// requireUnreserved refuses a name that is registered as a node of some cluster, even when no
+// VM of that name exists right now. A cluster recognises its nodes by name and deletes the
+// instances under those names outright, so only the cluster itself may create them.
 func (s *InstanceService) requireUnreserved(name string) error {
 	if cluster := s.memberOf(name); cluster != "" {
 		return fmt.Errorf("the name %q belongs to a node of cluster %q; choose another name", name, cluster)
@@ -276,7 +289,7 @@ func (s *InstanceService) requireUnreserved(name string) error {
 	return nil
 }
 
-// withClient 检查 limactl 可用，并给一次性调用套上超时。
+// withClient checks that limactl is available and puts a timeout on a one-off call.
 func (s *InstanceService) withClient(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc, error) {
 	if err := s.ready(); err != nil {
 		return nil, nil, err
@@ -285,7 +298,8 @@ func (s *InstanceService) withClient(ctx context.Context, timeout time.Duration)
 	return ctx, cancel, nil
 }
 
-// setOperation 在一个进行中的操作内部切换展示给前端的阶段（例如创建完成后转为启动）。
+// setOperation changes the phase shown to the frontend within an operation in progress (for
+// example from creating to starting).
 func (s *InstanceService) setOperation(name, op string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -10,7 +10,8 @@ import (
 	"github.com/fqix/lima-desktop/internal/lima/limatest"
 )
 
-// 摘自 Lima 2.3.0 的 k8s.yaml：控制面初始化脚本里安装 flannel 的部分，以及 param 段。
+// Excerpt from the k8s.yaml of Lima 2.3.0: the part of the control-plane init script that
+// installs flannel, and the param section.
 const k8sTemplateExcerpt = `provision:
 - mode: system
   script: |
@@ -57,7 +58,8 @@ func TestK8sControlPlaneTemplate(t *testing.T) {
 `, `    # CNI: calico (replaced by Lima Desktop)
     kubectl apply -f https://raw.githubusercontent.com/projectcalico/calico/v3.33.1/manifests/calico.yaml
 `, 1)
-		// 没人引用的 flannelVersion 参数连同注释一起去掉，其余内容原样保留。
+		// The flannelVersion param that nothing refers to is removed together with its comment; the
+		// rest is kept as it is.
 		want = strings.Replace(want, `  # The flannel version is either "latest" or "v0.xx.y"
   flannelVersion: "v0.28.9"
 `, "", 1)
@@ -72,10 +74,10 @@ func TestK8sControlPlaneTemplate(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, want := range []string{
-			// 没有 HOME 时 cilium install 会直接失败，必须在它之前设置。
+			// Without HOME, cilium install fails outright, so it has to be set before it.
 			"    export HOME=/root\n",
 			"    sha256sum --check cilium-linux-${CLI_ARCH}.tar.gz.sha256sum\n",
-			// cilium install 的版本号不带 v 前缀。
+			// The version passed to cilium install has no v prefix.
 			"    cilium install --version 1.20.5\n",
 			"    # Control plane node isolation\n",
 		} {
@@ -98,7 +100,8 @@ func TestK8sControlPlaneTemplate(t *testing.T) {
 		}
 	})
 
-	// 模板的写法变了、认不出 flannel 那一段时，宁可报错也不要生成一个没有 CNI 的集群。
+	// When the template is written differently and the flannel part is not recognised, an error is
+	// better than generating a cluster without a CNI.
 	t.Run("unrecognized template", func(t *testing.T) {
 		_, err := K8sControlPlaneTemplate("provision: []\n", ComponentChoice{ID: "calico", Version: "v3.33.1"})
 		if err == nil || !strings.Contains(err.Error(), "cannot be replaced") {
@@ -107,7 +110,8 @@ func TestK8sControlPlaneTemplate(t *testing.T) {
 	})
 }
 
-// 用本机真实的 k8s 模板验证补丁：设置 LIMA_K8S_TEMPLATE 指向模板文件、LIMA_PATCHED_OUT 指向输出路径后运行。
+// Checks the patch against the real k8s template of this machine: run it with LIMA_K8S_TEMPLATE
+// pointing to the template file and LIMA_PATCHED_OUT to the output path.
 func TestPatchRealTemplate(t *testing.T) {
 	source, out := os.Getenv("LIMA_K8S_TEMPLATE"), os.Getenv("LIMA_PATCHED_OUT")
 	if source == "" || out == "" {
@@ -129,7 +133,7 @@ func TestPatchRealTemplate(t *testing.T) {
 func TestNormalizeComponents(t *testing.T) {
 	catalog := K8sComponentCatalog("v0.28.9")
 
-	// 什么都不选：flannel（模板默认版本），不装 CSI 和 Ingress。
+	// Nothing chosen: flannel (default version of the template), no CSI and no Ingress.
 	got, err := NormalizeComponents(ClusterComponents{}, catalog)
 	want := ClusterComponents{
 		CNI:     ComponentChoice{ID: "flannel", Version: "v0.28.9"},
@@ -142,7 +146,7 @@ func TestNormalizeComponents(t *testing.T) {
 
 	got, err = NormalizeComponents(ClusterComponents{
 		CNI: ComponentChoice{ID: "cilium"},
-		// 预设组件不接受清单地址，传了也要丢掉。
+		// Preset components take no manifest URLs; any that are passed are dropped.
 		CSI:     ComponentChoice{ID: "local-path", Version: "v0.0.30", Manifests: []string{"https://example.com/x.yaml"}},
 		Ingress: ComponentChoice{ID: "custom", Version: "ignored", Manifests: []string{"https://example.com/ingress.yaml"}},
 	}, catalog)
@@ -196,7 +200,8 @@ kubectl patch storageclass local-path -p '{"metadata":{"annotations":{"storagecl
 
 	traefik, err := AddonInstallScript(ComponentIngress, ComponentChoice{ID: "traefik", Version: "43.0.0"})
 	if err != nil || !strings.Contains(traefik, "snap install helm --classic") ||
-		// chart 43 的服务类型参数是 service.spec.type，并且要固定 chart 版本。
+		// In chart 43 the value for the service type is service.spec.type, and the chart version has
+		// to be pinned.
 		!strings.Contains(traefik, "helm upgrade --install traefik traefik/traefik --version 43.0.0 --namespace traefik --create-namespace --set service.spec.type=NodePort") {
 		t.Errorf("traefik script = %q, %v", traefik, err)
 	}
@@ -211,7 +216,7 @@ kubectl patch storageclass local-path -p '{"metadata":{"annotations":{"storagecl
 		t.Errorf("custom script = %q, %v", custom, err)
 	}
 
-	// 组件和种类对不上时报错，而不是悄悄什么都不装。
+	// A component that does not match the kind is an error, not a silent "install nothing".
 	if _, err := AddonInstallScript(ComponentCSI, ComponentChoice{ID: "traefik"}); err == nil {
 		t.Error("accepted an ingress component as CSI")
 	}
@@ -264,14 +269,15 @@ func TestK8sNodeCreateOptionsWithCustomTemplate(t *testing.T) {
 		"create", "--name=dev-cp", "--network=lima:user-v2",
 		`--set=.portForwards += [{"guestPort": 6443, "hostPort": 16443}]`,
 		"--param=release=v1.36",
-		// 模板内容走标准输入。
+		// The template content goes through standard input.
 		"-",
 	}
 	if !reflect.DeepEqual(args, want) || stdin == nil {
 		t.Errorf("args = %q (stdin nil: %v), want %q", args, stdin == nil, want)
 	}
 
-	// 模板里没有引用的参数不能传：Lima 会拒绝模板没有声明的参数。
+	// Params the template does not refer to must not be passed: Lima rejects params that the
+	// template does not declare.
 	bare, err := K8sNodeCreateOptions(K8sNodeOptions{Name: "dev-cp", TemplateYAML: "provision: []\n", Release: "v1.36", FlannelVersion: "v0.28.11"})
 	if err != nil || len(bare.Params) != 0 {
 		t.Errorf("params for a template without parameters = %v, %v", bare.Params, err)
@@ -286,7 +292,8 @@ func TestK8sNodeCreateOptionsWithCustomTemplate(t *testing.T) {
 	}
 }
 
-// 把 CSI 和 Ingress 的安装脚本写到 LIMA_ADDON_SCRIPTS_DIR，用于在真实集群上手动验证。
+// Writes the CSI and Ingress install scripts to LIMA_ADDON_SCRIPTS_DIR, for checking them by
+// hand on a real cluster.
 func TestWriteAddonScripts(t *testing.T) {
 	dir := os.Getenv("LIMA_ADDON_SCRIPTS_DIR")
 	if dir == "" {

@@ -16,7 +16,7 @@ import { notifyError, run } from '@/lib/feedback'
 
 const loadDiagnostics = () => InstanceService.Diagnostics()
 
-// 对应 `limactl info`、`limactl sudoers` 和 `limactl prune`。
+// For `limactl info`, `limactl sudoers` and `limactl prune`.
 export function DiagnosticsPage({ info }: { info: Info | null }) {
   const m = useMessages()
   const d = m.diagnostics
@@ -26,7 +26,8 @@ export function DiagnosticsPage({ info }: { info: Info | null }) {
   const [confirmPrune, setConfirmPrune] = useState(false)
   const [pruneOutput, setPruneOutput] = useState<string | null>(null)
 
-  // info 是一行很长的 JSON，重新排版后才方便阅读；解析失败就原样显示。
+  // info is one very long line of JSON, which is only readable once it is reformatted; when it
+  // cannot be parsed it is shown as it is.
   const prettyInfo = useMemo(() => {
     if (!data) {
       return ''

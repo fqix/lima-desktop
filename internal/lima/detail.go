@@ -16,17 +16,17 @@ import (
 	"unicode/utf8"
 )
 
-// 日志文件名形如 ha.stderr.log、serialv.log；不允许带路径分隔符。
+// Log file names look like ha.stderr.log, serialv.log; path separators are not allowed.
 var logFileRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*\.log$`)
 
-// DetailMount 是实例配置里的一个挂载。
+// DetailMount is one mount in the configuration of an instance.
 type DetailMount struct {
 	Location   string `json:"location"`
 	MountPoint string `json:"mountPoint"`
 	Writable   bool   `json:"writable"`
 }
 
-// PortForward 是实例配置里的一条端口转发规则。
+// PortForward is one port forwarding rule in the configuration of an instance.
 type PortForward struct {
 	Proto          string `json:"proto"`
 	GuestIP        string `json:"guestIP"`
@@ -37,11 +37,11 @@ type PortForward struct {
 	HostPort       int    `json:"hostPort"`
 	HostPortRange  [2]int `json:"hostPortRange"`
 	HostSocket     string `json:"hostSocket"`
-	// Ignore 为 true 表示匹配到的端口不转发。
+	// Ignore set to true means the matching ports are not forwarded.
 	Ignore bool `json:"ignore"`
 }
 
-// DetailNetwork 是实例接入的一个网络。
+// DetailNetwork is one network the instance is attached to.
 type DetailNetwork struct {
 	Lima       string `json:"lima"`
 	Socket     string `json:"socket"`
@@ -50,10 +50,12 @@ type DetailNetwork struct {
 	MacAddress string `json:"macAddress"`
 }
 
-// InstanceDetail 是详情页展示的实例信息，比列表里的 Instance 多出配置相关的内容。
+// InstanceDetail is what the detail page shows about an instance: the Instance of the list
+// plus what comes from the configuration.
 type InstanceDetail struct {
 	Instance
-	// Message 是模板给用户的使用提示，例如怎样拿到 kubeconfig。
+	// Message is the usage hint the template gives the user, for example how to get the
+	// kubeconfig.
 	Message         string          `json:"message"`
 	HostAgentPID    int             `json:"hostAgentPID"`
 	DriverPID       int             `json:"driverPID"`
@@ -67,24 +69,25 @@ type InstanceDetail struct {
 	AdditionalDisks []string        `json:"additionalDisks"`
 }
 
-// LogFile 是实例目录下的一个日志文件。
+// LogFile is one log file in the instance directory.
 type LogFile struct {
 	Name     string    `json:"name"`
 	Size     int64     `json:"size"`
 	Modified time.Time `json:"modified"`
 }
 
-// LogChunk 是从日志文件里读出的一段。
+// LogChunk is a piece read from a log file.
 type LogChunk struct {
 	Data string `json:"data"`
-	// Offset 是下一次读取应该传入的位置。
+	// Offset is the position to pass to the next read.
 	Offset int64 `json:"offset"`
 	Size   int64 `json:"size"`
-	// Reset 为 true 表示文件被截断或重建过，调用方应该清空已显示的内容。
+	// Reset set to true means the file was truncated or recreated; the caller should clear what it
+	// has shown so far.
 	Reset bool `json:"reset"`
 }
 
-// Detail 返回单个实例的详细信息。
+// Detail returns the details of one instance.
 func (c *Client) Detail(ctx context.Context, name string) (InstanceDetail, error) {
 	if err := ValidateName(name); err != nil {
 		return InstanceDetail{}, err
@@ -151,13 +154,13 @@ func parseDetail(data []byte) (InstanceDetail, error) {
 		detail.Networks = []DetailNetwork{}
 	}
 	for i := range detail.Mounts {
-		// 没写挂载点时，虚拟机里的路径与宿主机相同。
+		// Without a mount point, the path inside the VM is the same as on the host.
 		if detail.Mounts[i].MountPoint == "" {
 			detail.Mounts[i].MountPoint = detail.Mounts[i].Location
 		}
 	}
 	for _, item := range raw.Config.AdditionalDisks {
-		// 磁盘既可以只写名字，也可以写成带 name 字段的对象。
+		// A disk is written either as just a name or as an object with a name field.
 		var name string
 		if err := json.Unmarshal(item, &name); err != nil {
 			var object struct {
@@ -175,8 +178,9 @@ func parseDetail(data []byte) (InstanceDetail, error) {
 	return detail, nil
 }
 
-// trimPartialRune 去掉末尾不完整的 UTF-8 字符（最多 3 个字节）。
-// 只处理"还没写完"的情况：本身就不合法的字节序列原样保留，不然读取位置会永远停在那里。
+// trimPartialRune drops an incomplete UTF-8 character (at most 3 bytes) from the end. It only
+// handles "not fully written yet": a byte sequence that is invalid in itself is kept, or the
+// read position would stay there forever.
 func trimPartialRune(buf []byte) []byte {
 	for i := 1; i <= utf8.UTFMax && i <= len(buf); i++ {
 		tail := buf[len(buf)-i:]
@@ -190,7 +194,7 @@ func trimPartialRune(buf []byte) []byte {
 	return buf
 }
 
-// ReadConfig 返回实例目录里 lima.yaml 的内容。
+// ReadConfig returns the content of lima.yaml in the instance directory.
 func ReadConfig(dir string) (string, error) {
 	data, err := os.ReadFile(filepath.Join(dir, "lima.yaml"))
 	if err != nil {
@@ -199,7 +203,7 @@ func ReadConfig(dir string) (string, error) {
 	return string(data), nil
 }
 
-// ListLogs 列出实例目录下的日志文件，按名称排序。
+// ListLogs lists the log files in the instance directory, sorted by name.
 func ListLogs(dir string) ([]LogFile, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -220,10 +224,11 @@ func ListLogs(dir string) ([]LogFile, error) {
 	return logs, nil
 }
 
-// ReadLog 从实例目录下的日志文件里读取一段，用于在界面上持续追踪日志。
+// ReadLog reads a piece of a log file in the instance directory; the UI uses it to follow a
+// log.
 //
-// offset 为负数表示从文件末尾往前 maxBytes 处开始（首次打开时用）；
-// 之后每次传入上一次返回的 Offset，就能读到新增的内容。
+// A negative offset means starting maxBytes before the end of the file (for the first read).
+// After that, passing the Offset returned by the previous call gives what was added since.
 func ReadLog(dir, file string, offset int64, maxBytes int) (LogChunk, error) {
 	if !logFileRE.MatchString(file) {
 		return LogChunk{}, fmt.Errorf("invalid log file name %q", file)
@@ -249,10 +254,12 @@ func ReadLog(dir, file string, offset int64, maxBytes int) (LogChunk, error) {
 	switch {
 	case offset < 0:
 		start = max(0, size-int64(maxBytes))
-		// 从中间开始读时，第一行多半是不完整的，丢掉它。
+		// When reading starts in the middle of the file the first line is most likely incomplete, so
+		// it is dropped.
 		skipPartialLine = start > 0
 	case offset > size:
-		// 文件比上次读到的位置还短，说明被截断或重建了（例如实例重启）。
+		// The file is shorter than the position of the last read: it was truncated or recreated (for
+		// example when the instance restarted).
 		start = 0
 		chunk.Reset = true
 	}
@@ -262,7 +269,8 @@ func ReadLog(dir, file string, offset int64, maxBytes int) (LogChunk, error) {
 	if err != nil && !errors.Is(err, io.EOF) {
 		return LogChunk{}, fmt.Errorf("read log: %w", err)
 	}
-	// 块的末尾可能落在一个多字节字符中间，把不完整的那几个字节留给下一次读取。
+	// The chunk may end in the middle of a multi-byte character; the incomplete bytes are left for
+	// the next read.
 	buf = trimPartialRune(buf[:n])
 	chunk.Offset = start + int64(len(buf))
 

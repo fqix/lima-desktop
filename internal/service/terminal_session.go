@@ -16,13 +16,13 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// 内嵌终端的事件：输出和退出。
+// Events of the embedded terminal: output and exit.
 const (
 	eventTerminalData = "terminal:data"
 	eventTerminalExit = "terminal:exit"
 )
 
-// 终端窗口的行列数上限，防止前端传来离谱的值。
+// Upper bound for the rows and columns of a terminal, against absurd values from the frontend.
 const maxTerminalSize = 1000
 
 func init() {
@@ -30,17 +30,18 @@ func init() {
 	application.RegisterEvent[TerminalExit](eventTerminalExit)
 }
 
-// TerminalData 是终端的一段输出。
+// TerminalData is a piece of terminal output.
 type TerminalData struct {
 	ID string `json:"id"`
-	// Data 是 base64 编码的原始字节：终端输出不一定在字符边界上分块，不能直接当字符串传。
+	// Data is the raw bytes in base64: terminal output is not necessarily split at character
+	// boundaries and cannot be passed as a string.
 	Data string `json:"data"`
 }
 
-// TerminalExit 表示终端里的 shell 已经退出。
+// TerminalExit reports that the shell in the terminal has exited.
 type TerminalExit struct {
 	ID string `json:"id"`
-	// Error 为空表示正常退出。
+	// An empty Error means a normal exit.
 	Error string `json:"error"`
 }
 
@@ -49,15 +50,16 @@ type terminalSession struct {
 	pty *os.File
 }
 
-// terminals 管理所有打开着的内嵌终端。
+// terminals manages all the embedded terminals that are open.
 type terminals struct {
 	mu       sync.Mutex
 	sessions map[string]*terminalSession
 	wg       sync.WaitGroup
 }
 
-// TerminalOpen 在伪终端里启动 `limactl shell <实例>`，返回会话 ID。
-// 之后的输出通过 terminal:data 事件推送，shell 退出时发 terminal:exit。
+// TerminalOpen starts `limactl shell <instance>` in a pseudo-terminal and returns the session
+// ID. Output is then pushed through the terminal:data event, and terminal:exit is sent when
+// the shell exits.
 func (s *InstanceService) TerminalOpen(name string, cols, rows int) (string, error) {
 	if err := s.ready(); err != nil {
 		return "", err
@@ -95,7 +97,7 @@ func (s *InstanceService) TerminalOpen(name string, cols, rows int) (string, err
 	return id, nil
 }
 
-// TerminalWrite 把用户的输入写进终端。
+// TerminalWrite writes what the user typed into the terminal.
 func (s *InstanceService) TerminalWrite(id, data string) error {
 	session, err := s.terminal(id)
 	if err != nil {
@@ -107,7 +109,8 @@ func (s *InstanceService) TerminalWrite(id, data string) error {
 	return nil
 }
 
-// TerminalResize 在界面尺寸变化时同步终端的行列数。
+// TerminalResize brings the rows and columns of the terminal in line with the UI when its size
+// changes.
 func (s *InstanceService) TerminalResize(id string, cols, rows int) error {
 	session, err := s.terminal(id)
 	if err != nil {
@@ -123,7 +126,7 @@ func (s *InstanceService) TerminalResize(id string, cols, rows int) error {
 	return nil
 }
 
-// TerminalClose 结束终端会话；会话已经不存在时什么都不做。
+// TerminalClose ends a terminal session; it does nothing when the session no longer exists.
 func (s *InstanceService) TerminalClose(id string) error {
 	s.terms.mu.Lock()
 	session := s.terms.sessions[id]
@@ -134,7 +137,7 @@ func (s *InstanceService) TerminalClose(id string) error {
 	return nil
 }
 
-// pumpTerminal 把终端输出转成事件，直到 shell 退出。
+// pumpTerminal turns terminal output into events until the shell exits.
 func (s *InstanceService) pumpTerminal(id string, session *terminalSession) {
 	buf := make([]byte, 32*1024)
 	for {
@@ -154,7 +157,8 @@ func (s *InstanceService) pumpTerminal(id string, session *terminalSession) {
 	s.terms.mu.Unlock()
 
 	exit := TerminalExit{ID: id}
-	// 被我们主动结束的会话以信号退出，这不算错误；只报告 shell 自己的非零退出。
+	// A session that we ended ourselves exits on a signal, which is not an error; only a non-zero
+	// exit of the shell itself is reported.
 	var exitErr *exec.ExitError
 	if errors.As(waitErr, &exitErr) && exitErr.ExitCode() > 0 {
 		exit.Error = waitErr.Error()
@@ -172,7 +176,8 @@ func (s *InstanceService) terminal(id string) (*terminalSession, error) {
 	return session, nil
 }
 
-// closeAll 结束所有终端会话并等它们退出，应用关闭时调用。
+// closeAll ends all terminal sessions and waits for them to exit; it is called when the app
+// closes.
 func (t *terminals) closeAll(ctx context.Context) {
 	t.mu.Lock()
 	sessions := make([]*terminalSession, 0, len(t.sessions))
@@ -195,7 +200,8 @@ func (t *terminals) closeAll(ctx context.Context) {
 	}
 }
 
-// kill 结束 shell 进程。关掉伪终端会让读循环返回，随后 pumpTerminal 负责收尾。
+// kill ends the shell process. Closing the pseudo-terminal makes the read loop return, after
+// which pumpTerminal cleans up.
 func (ts *terminalSession) kill() {
 	if ts.cmd.Process != nil {
 		_ = ts.cmd.Process.Kill()

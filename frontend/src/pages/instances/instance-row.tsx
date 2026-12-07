@@ -61,12 +61,12 @@ export type InstanceAction =
   | 'factoryReset'
   | 'delete'
 
-// 后端 operations 的取值 -> 界面文案；不认识的取值原样显示。
+// Values of operations in the backend -> UI text; an unknown value is shown as it is.
 export function operationLabel(m: Messages, operation: string): string {
   return lookup(m.instance.operations, operation)
 }
 
-// limactl 给出的实例状态 -> 界面文案。
+// Instance status as limactl reports it -> UI text.
 export function statusLabel(m: Messages, status: string): string {
   return lookup(m.instance.status, status)
 }
@@ -98,7 +98,7 @@ interface Props {
   instance: Instance
   operation?: string
   progress?: Progress
-  // 实例所属的 Kubernetes 集群；不属于任何集群时为 undefined。
+  // The Kubernetes cluster the instance belongs to; undefined when it belongs to none.
   membership?: Membership
   onAction: (action: InstanceAction, instance: Instance) => void
 }
@@ -114,7 +114,8 @@ export function InstanceRow({ instance, operation, progress, membership, onActio
   const statusKind = busy ? 'busy' : running ? 'running' : stopped ? 'stopped' : 'broken'
   const statusText = operation ? operationLabel(m, operation) : statusLabel(m, instance.status)
 
-  // 进度只在启动或重启期间有意义；实例稳定运行后，残留的最后一步不再显示。
+  // Progress only means something during a start or restart; once the instance runs steadily,
+  // the last step left over is no longer shown.
   const showProgress = progress && (operation === 'starting' || operation === 'restarting' || !running)
 
   return (
@@ -254,7 +255,7 @@ export function InstanceRow({ instance, operation, progress, membership, onActio
                   <CopyIcon />
                   {m.row.clone}
                 </DropdownMenuItem>
-                {/* 集群按名字记录节点，改名后集群就找不到它了；后端同样会拒绝。 */}
+                {/* A cluster records its nodes by name and would lose a renamed one; the backend refuses it too. */}
                 <DropdownMenuItem disabled={busy || running || Boolean(membership)} onSelect={act('rename')}>
                   <PencilIcon />
                   {m.row.rename}
@@ -309,7 +310,8 @@ export function InstanceRow({ instance, operation, progress, membership, onActio
   )
 }
 
-// 正在创建或克隆、还没出现在实例列表里的名字，用占位行显示。
+// A name that is being created or cloned and is not in the instance list yet is shown as a
+// placeholder row.
 export function PendingRow({ name, operation }: { name: string; operation: string }) {
   const m = useMessages()
   return (

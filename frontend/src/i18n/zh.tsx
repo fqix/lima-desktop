@@ -1,13 +1,15 @@
 import type { ReactNode } from 'react'
 
-// 后端给出的双语文案（lima.Text）。
+// Text in both languages given by the backend (lima.Text).
 export interface LocalizedText {
   zh: string
   en: string
 }
 
-// 中文文案。这份表同时定义了文案的结构：其他语言（见 en.tsx）必须提供完全相同的键，
-// 缺了或者参数对不上都过不了类型检查。带参数、或者要随数量变化的文案写成函数。
+// The Chinese messages. This table also defines the structure of the messages: other languages
+// (see en.tsx) have to provide exactly the same keys, and a missing key or mismatched
+// parameters fail the type check. Messages with parameters, or that vary with a count, are
+// written as functions.
 export const zh = {
   common: {
     cancel: '取消',
@@ -40,7 +42,8 @@ export const zh = {
     confirmSuffix: '以确认',
     openFilePicker: '打开文件选择框',
     limactlMissing: '找不到可用的 limactl',
-    // 操作失败时的提示标题。操作名以英文或数字结尾时（多半是实例名），中间空一格。
+    // The title of the notice for a failed operation. When the action name ends in a Latin letter
+    // or a digit (usually an instance name), a space goes in between.
     failed: (action: string) => (/[\x21-\x7e]$/.test(action) ? `${action} 失败` : `${action}失败`),
     localized: (text: LocalizedText) => text.zh,
   },
@@ -62,7 +65,7 @@ export const zh = {
     unavailable: 'limactl 不可用',
   },
 
-  // 实例的状态、操作这些在多个页面出现的文案。
+  // Messages that occur on several pages, such as instance states and operations.
   instance: {
     status: {
       Running: '运行中',
@@ -70,7 +73,8 @@ export const zh = {
       Broken: '已损坏',
     },
     missing: '不存在',
-    // Lima 报告的启动步骤（英文）。认识的翻成中文，不认识的原样显示。
+    // The start steps Lima reports (in English). Known ones are translated to Chinese, unknown ones
+    // are shown as they are.
     progressStep: (description: string): string => {
       switch (description.toLowerCase()) {
         case 'ssh connection':
@@ -101,7 +105,7 @@ export const zh = {
           return description
       }
     },
-    // 后端 operations 的取值 -> 界面文案。
+    // Values of operations in the backend -> UI text.
     operations: {
       starting: '启动中',
       stopping: '停止中',
@@ -136,7 +140,7 @@ export const zh = {
     loading: '正在加载实例…',
     emptyTitle: '还没有实例',
     emptyHint: '从模板新建一个虚拟机，几分钟后就能用。',
-    // 操作名，失败时拼成"……失败"。
+    // Action names; on failure they are combined with the Chinese for "failed".
     actions: {
       start: (name: string) => `启动 ${name}`,
       stop: (name: string) => `停止 ${name}`,
@@ -157,7 +161,7 @@ export const zh = {
       create: (name: string) => `创建 ${name}`,
       copyFiles: '拷贝文件',
     },
-    // 操作成功后的提示。
+    // The notices after a successful operation.
     done: {
       protected: (name: string) => `已保护 ${name}`,
       unprotected: (name: string) => `已取消保护 ${name}`,
@@ -188,7 +192,8 @@ export const zh = {
 
   limaInstall: {
     download: (version: string) => `下载 Lima ${version}`,
-    // host 是下载地址的域名，size 是压缩包的大小（未知时为 null），dir 是存放的目录。
+    // host is the domain of the download address, size the size of the archive (null when
+    // unknown), dir the directory it is kept in.
     hint: (host: string, size: string | null, dir: ReactNode): ReactNode => (
       <>
         从 {host} 下载官方发布的压缩包{size && `（约 ${size}）`}，校验后解压到 {dir}。不需要管理员权限，也不改动系统的其他位置。
@@ -199,7 +204,7 @@ export const zh = {
     progress: (done: string, total: string) => `${done} / ${total}`,
     failed: '下载 Lima 失败',
     retry: '重试',
-    // 应用可以代为下载时，手动安装只是备选。
+    // When the app can do the download, installing by hand is only the alternative.
     manualHint: (command: ReactNode): ReactNode => <>也可以自己安装（例如 {command}），然后重新打开本应用。</>,
     linuxNote: '在 Linux 上，Lima 用 QEMU 运行虚拟机，需要另外安装 QEMU。',
     windowsNote: '在 Windows 上，Lima 通过 WSL2 运行虚拟机，需要系统已经启用 WSL2。',
@@ -278,7 +283,7 @@ export const zh = {
   },
 
   logs: {
-    // 各日志文件的用途，显示在下拉框里。
+    // What each log file is for, shown in the select.
     hints: {
       'ha.stderr.log': '宿主代理日志（启动过程、端口转发、报错）',
       'ha.stdout.log': '宿主代理事件（JSON）',
@@ -384,7 +389,8 @@ export const zh = {
 
   wizard: {
     steps: ['模板', '规格', '挂载与网络', '确认'],
-    // 模板分类。键是 Lima 模板 README 里的小标题，值是界面上的名称。
+    // Template categories. The keys are the subheadings of the Lima template README, the values
+    // their names in the UI.
     categories: {
       Default: '默认',
       'Linux distributions': 'Linux 发行版',
@@ -477,7 +483,7 @@ export const zh = {
     emptyTitle: '还没有集群',
     emptyHint: '用 kubeadm 创建一个多节点的 Kubernetes 集群：一个控制面加若干工作节点，每个节点是一台 Lima 虚拟机。',
     footnote: '这里只列出由本应用创建的集群。集群基于 Lima 自带的 k8s 模板（kubeadm）搭建，网络、存储和入口组件在创建时选择。',
-    // 后端 phase 的取值 -> 界面文案。
+    // Values of phase in the backend -> UI text.
     phases: {
       creating: '创建中',
       scaling: '调整节点中',
@@ -485,16 +491,17 @@ export const zh = {
       stopping: '停止中',
       deleting: '删除中',
     },
-    // 操作进行时卡片上的那一行：阶段加已用时。
+    // The line on the card while an operation runs: the phase plus the elapsed time.
     busy: (phase: string, elapsed: string) => `${phase} · 已用时 ${elapsed}`,
     progress: {
       title: '操作进度',
       viewLogs: '查看日志',
-      // 步骤的状态，给读屏软件用。
+      // The states of a step, for screen readers.
       states: { done: '已完成', current: '进行中', failed: '失败', pending: '待执行' },
       firstRunHint: '首次创建要下载系统镜像并安装 Kubernetes，通常需要几分钟。',
     },
-    // 后端给出步骤的代号和涉及的对象（实例名或组件种类），这里拼成步骤清单里的一行。
+    // The backend gives the ID of a step and what it works on (instance names or a component
+    // kind); this turns them into one line of the checklist.
     step: (id: string, args: string[]): string => {
       switch (id) {
         case 'prepare-control-plane':
@@ -574,7 +581,7 @@ export const zh = {
     size: (cpus: number | string, memoryGiB: number | string, diskGiB: number | string) =>
       `${cpus} CPU · ${memoryGiB} GiB · ${diskGiB} GiB 磁盘`,
     addWorkersTitle: (name: string) => `给 ${name} 增加工作节点`,
-    // size 是工作节点的规格；老的集群记录里没有规格时为空。
+    // size is the size of the workers; empty when an old cluster record has none.
     addWorkersDescription: (size: string) =>
       `新节点沿用创建集群时的工作节点规格${size ? `（${size}）` : ''}，创建完成后自动加入集群。`,
     addWorkersCount: '增加的数量',

@@ -12,14 +12,14 @@ import { useMessages } from '@/i18n'
 interface Props {
   title: string
   description?: string
-  // 纯文本输出。
+  // Plain text output.
   text?: string
-  // 图片（data URL），用于截图。
+  // An image (data URL), for screenshots.
   image?: string
   onClose: () => void
 }
 
-// 展示命令输出或截图的只读对话框。
+// A read-only dialog that shows command output or a screenshot.
 export function OutputDialog({ title, description, text, image, onClose }: Props) {
   const m = useMessages()
   return (

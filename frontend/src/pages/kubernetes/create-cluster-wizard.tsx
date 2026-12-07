@@ -36,35 +36,40 @@ import { errorMessage } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { splitLines } from '@/pages/instances/mounts-field'
 
-// 各步的名称在文案表的 clusterWizard.steps 里；这是其中"模板"那一步的序号。
+// The names of the steps are in clusterWizard.steps of the message tables; this is the index
+// of the "templates" step among them.
 const TEMPLATE_STEP = 3
 
-// 与后端 maxClusterNameLength / maxWorkers 一致。
+// Same as maxClusterNameLength / maxWorkers in the backend.
 const MAX_NAME_LENGTH = 40
 const MAX_WORKERS = 20
-// Select 不允许空字符串作为选项值，用这个值表示"用模板默认的版本"。
+// Select does not allow an empty string as an option value; this value stands for "the default
+// version of the template".
 const DEFAULT_RELEASE = 'default'
-// kubeadm 对控制面的最低要求：2 核、约 2 GiB 内存。
+// The minimum kubeadm requires for a control plane: 2 CPUs and about 2 GiB of memory.
 const MIN_CONTROL_PLANE_CPUS = 2
 const MIN_CONTROL_PLANE_MEMORY = 2
-// 与后端的校验一致：组件版本号，以及只含安全字符的 https 清单地址。
+// Same as the validation in the backend: component versions, and https manifest URLs made of
+// safe characters only.
 const VERSION_PATTERN = /^v?[0-9]+(?:\.[0-9]+){1,2}(?:[-.][0-9A-Za-z.]+)?$/
 const MANIFEST_URL_PATTERN = /^https:\/\/[A-Za-z0-9._~:/?#@!&=+,;%-]+$/
 const CUSTOM = 'custom'
 
-// 核心镜像仓库的预设。阿里云这个地址就是 minikube 的 --image-mirror-country=cn 使用的仓库。
+// Presets for the core image repository. The Aliyun address is the repository that
+// --image-mirror-country=cn of minikube uses.
 const OFFICIAL_REPOSITORY = 'official'
 const REPOSITORY_PRESETS = [
   { id: 'aliyun', name: (m: Messages) => m.clusterWizard.presetAliyun, repository: 'registry.cn-hangzhou.aliyuncs.com/google_containers' },
 ]
-// 与后端 lima.ImageMirrors 的校验一致。
+// Same as the validation of lima.ImageMirrors in the backend.
 const REPOSITORY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9.-]*(?::[0-9]+)?(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/
 const REGISTRY_PATTERN = /^(?:_default|[A-Za-z0-9][A-Za-z0-9.-]*(?::[0-9]+)?)$/
 const MIRROR_URL_PATTERN = /^https?:\/\/[A-Za-z0-9._~:/?#@!&=+,;%-]+$/
 
 type Kind = 'cni' | 'csi' | 'ingress'
 
-// 各类组件的标题和说明在文案表的 clusterWizard.kinds 里。
+// The title and hint of each kind of component are in clusterWizard.kinds of the message
+// tables.
 const KINDS: Kind[] = ['cni', 'csi', 'ingress']
 
 // Where local-path-provisioner keeps its volumes: the default in the local-path-config ConfigMap of
@@ -78,7 +83,8 @@ interface SizeText {
   disk: string
 }
 
-// 向导里对一类组件的选择；版本和清单地址保持为输入框里的文本。
+// What the wizard holds for one kind of component; the version and the manifest URLs stay as
+// the text of their input fields.
 interface ChoiceText {
   id: string
   version: string
@@ -91,7 +97,8 @@ interface Props {
   onClose: () => void
 }
 
-// 新建 Kubernetes 集群向导：用 Lima 的 k8s 模板（kubeadm）创建一个控制面和若干工作节点。
+// The wizard for a new Kubernetes cluster: one control plane and any number of workers,
+// created from the k8s template of Lima (kubeadm).
 export function CreateClusterWizard({ existingClusters, existingInstances, onClose }: Props) {
   const m = useMessages()
   const w = m.clusterWizard
@@ -100,7 +107,8 @@ export function CreateClusterWizard({ existingClusters, existingInstances, onClo
   const [suggestedName] = useState(() => defaultClusterName(existingClusters, existingInstances))
   const [name, setName] = useState(suggestedName)
   const [release, setRelease] = useState('')
-  // 可选的发行分支，从新到旧；读不到时只提供"模板默认"。
+  // The release branches that can be chosen, newest first; when they cannot be read, only "the
+  // default of the template" is offered.
   const [releases, setReleases] = useState<string[]>([])
   const [apiPort, setApiPort] = useState('')
   // A single node by default: Lima's k8s template removes the control-plane taint, so the control
@@ -118,12 +126,14 @@ export function CreateClusterWizard({ existingClusters, existingInstances, onClo
     ingress: { id: 'none', version: '', manifests: '' },
   })
 
-  // 镜像加速：核心镜像仓库（官方 / 预设 / 自定义），以及"仓库=代理地址"形式的按仓库代理。
+  // Image mirrors: the core image repository (official / a preset / custom), and per-registry
+  // mirrors written as "registry=mirror address".
   const [repositoryChoice, setRepositoryChoice] = useState(OFFICIAL_REPOSITORY)
   const [customRepository, setCustomRepository] = useState('')
   const [registryMirrors, setRegistryMirrors] = useState('')
 
-  // generated 是按当前组件生成的模板；text 是编辑框里的内容，两者不同就说明用户改过。
+  // generated holds the templates generated for the current components; text is what the editors
+  // contain. When the two differ, the user has edited them.
   const [generated, setGenerated] = useState<ClusterTemplates | null>(null)
   const [generatedFor, setGeneratedFor] = useState('')
   const [text, setText] = useState<ClusterTemplates>({ controlPlane: '', worker: '' })
@@ -132,7 +142,7 @@ export function CreateClusterWizard({ existingClusters, existingInstances, onClo
 
   useEffect(() => {
     let alive = true
-    // 让后端挑一个没被占用的端口作为默认值。
+    // Let the backend pick a free port as the default.
     ClusterService.SuggestAPIPort().then(
       (port) => alive && setApiPort((current) => current || String(port)),
       () => undefined,
@@ -163,11 +173,14 @@ export function CreateClusterWizard({ existingClusters, existingInstances, onClo
     [m, repositoryChoice, customRepository, registryMirrors],
   )
   const mirrors = parsedMirrors.value
-  // 模板由组件和镜像加速共同决定，任何一个变了都要重新生成。
+  // The templates depend on both the components and the image mirrors; when either changes they
+  // are generated again.
   const componentsKey = JSON.stringify([components, mirrors])
   const componentsProblem = KINDS.map((kind) => choiceProblem(m, w.kinds[kind].short, choices[kind], optionsOf(catalog, kind))).find(Boolean) ?? null
 
-  // 进入"模板"这一步时，按当前选的组件生成模板。用户没改过就直接换成新的；改过就保留，并提示可以重新生成。
+  // On entering the "templates" step, the templates are generated for the components chosen at
+  // that point. Unedited templates are simply replaced; edited ones are kept, with a hint that
+  // they can be generated again.
   useEffect(() => {
     if (step !== TEMPLATE_STEP || generatedFor === componentsKey) {
       return
@@ -245,7 +258,8 @@ export function CreateClusterWizard({ existingClusters, existingInstances, onClo
     worker: toSize(worker),
     components,
     mirrors,
-    // 没改过就不传，后端会按选项自己生成，行为与模板保持同步。
+    // Unedited templates are not sent: the backend generates them from the options itself, which
+    // keeps the behaviour in step with the templates.
     controlPlaneYAML: controlPlaneEdited ? text.controlPlane : '',
     workerYAML: workerEdited ? text.worker : '',
   }
@@ -537,7 +551,8 @@ export function CreateClusterWizard({ existingClusters, existingInstances, onClo
   )
 }
 
-// 把向导里的输入整理成后端要的镜像加速设置，并指出写法上的问题。
+// Turns the input of the wizard into the image mirror settings the backend takes, and points
+// out what is written wrongly.
 function parseMirrors(m: Messages, choice: string, custom: string, registriesText: string): { value: ImageMirrors; problem: string | null } {
   const w = m.clusterWizard
   const preset = REPOSITORY_PRESETS.find((item) => item.id === choice)
@@ -641,7 +656,8 @@ interface ComponentFieldProps {
   onChange: (value: ChoiceText) => void
 }
 
-// 一类组件的选择：下拉选项来自后端的组件目录，有版本号的可以改版本，"自定义清单"则填地址。
+// The choice for one kind of component: the options come from the component catalog of the
+// backend, the version can be changed where there is one, and "custom manifests" takes URLs.
 function ComponentField({ kind, title, hint, options, value, onChange }: ComponentFieldProps) {
   const m = useMessages()
   const option = options.find((item) => item.id === value.id)
@@ -701,7 +717,8 @@ function ComponentField({ kind, title, hint, options, value, onChange }: Compone
   )
 }
 
-// 校验接口要的是完整的创建选项，这里只带上模板内容。
+// The validation call takes complete create options; only the template content is filled in
+// here.
 function yamlOnly(yaml: string) {
   return {
     name: '',

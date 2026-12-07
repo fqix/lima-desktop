@@ -1,11 +1,12 @@
 import type { Messages } from './zh'
 
-// 按数量选单复数："1 node" / "3 nodes"。
+// Picks singular or plural by count: "1 node" / "3 nodes".
 function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`
 }
 
-// 英文文案。结构由 zh.tsx 决定，这里必须提供完全相同的键。
+// The English messages. The structure is defined by zh.tsx; exactly the same keys have to be
+// provided here.
 export const en: Messages = {
   common: {
     cancel: 'Cancel',
@@ -38,7 +39,8 @@ export const en: Messages = {
     confirmSuffix: 'to confirm',
     openFilePicker: 'open the file picker',
     limactlMissing: 'No usable limactl found',
-    // 英文的操作名都写成小写开头的动词短语，接在 "Failed to" 后面才通顺。
+    // English action names are all verb phrases starting in lower case, so that they read well
+    // after "Failed to".
     failed: (action) => `Failed to ${action}`,
     localized: (text) => text.en,
   },

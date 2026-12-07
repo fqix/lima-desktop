@@ -6,15 +6,17 @@ import type { Cluster, ClusterStep, Instance, Progress } from '@/lib/api'
 import { formatDuration } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-// 这些步骤会启动虚拟机，参数是实例名：它们的启动进展和日志可以直接给用户看。
-// 停止、移除、删除也带实例名，但没有启动过程可看，不列日志入口。
+// These steps start VMs and their arguments are instance names: the start progress and the logs
+// of those instances can be shown to the user directly. Stopping, removing and deleting carry
+// instance names too, but have no start to watch, so they get no link to the logs.
 const INSTANCE_STEPS = new Set(['create-control-plane', 'join-workers', 'start-control-plane', 'start-workers'])
-// 这两步第一次做的时候最慢，还没有细分进展时给一句说明。
+// These two steps are the slowest the first time they run; while there is no finer-grained
+// progress yet, they get a sentence of explanation.
 const SLOW_STEPS = new Set(['create-control-plane', 'join-workers'])
 
 type StepState = 'done' | 'current' | 'failed' | 'pending'
 
-// useNow 在 active 期间每秒给出一次当前时间，用来刷新"已用时"。
+// useNow gives the current time once a second while active; it keeps the elapsed time fresh.
 export function useNow(active: boolean): number {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -28,7 +30,8 @@ export function useNow(active: boolean): number {
   return now
 }
 
-// elapsedSince 返回从 since（后端给的时间）到 now 经过的毫秒数；since 缺失或读不出来时返回 null。
+// elapsedSince returns the milliseconds from since (a time given by the backend) to now, or
+// null when since is missing or cannot be parsed.
 export function elapsedSince(since: string | null | undefined, now: number): number | null {
   if (!since) {
     return null
@@ -40,13 +43,14 @@ export function elapsedSince(since: string | null | undefined, now: number): num
 interface Props {
   cluster: Cluster
   instances: Map<string, Instance>
-  // 各实例最近一次的启动进展。
+  // The latest start progress of each instance.
   progress: Record<string, Progress>
   onOpenLogs: (instance: string) => void
 }
 
-// ClusterProgress 显示集群操作的步骤清单：做完了哪些、现在在哪一步、还剩什么。
-// 操作失败后清单还在，停下的那一步标成失败。
+// ClusterProgress shows the checklist of a cluster operation: what is done, which step is
+// running, and what is left. After a failure the checklist stays, with the step it stopped at
+// marked as failed.
 export function ClusterProgress({ cluster, instances, progress, onOpenLogs }: Props) {
   const m = useMessages()
   const t = m.k8s.progress
@@ -77,7 +81,7 @@ export function ClusterProgress({ cluster, instances, progress, onOpenLogs }: Pr
           <li key={`${index}-${step.id}`} data-state={state} aria-current={state === 'current' ? 'step' : undefined}>
             <div className="flex items-center gap-2">
               <StepIcon state={state} />
-              {/* 状态除了图标，再用文字说一遍，读屏软件才读得到。 */}
+              {/* The state is also said in words, not only shown as an icon, so that screen readers can read it. */}
               <span className="sr-only">{t.states[state]}</span>
               <span className={cn(state === 'pending' && 'text-muted-foreground', state === 'failed' && 'text-destructive', active && 'font-medium')}>
                 {m.k8s.step(step.id, step.args ?? [])}
@@ -114,12 +118,13 @@ interface DetailProps {
   onOpenLogs: (instance: string) => void
 }
 
-// StepDetail 是当前（或出错的）步骤下面的细节：涉及的各台虚拟机进行到哪里，以及看日志的入口。
+// StepDetail is the detail under the current (or failed) step: how far each VM involved has
+// got, and the link to the logs.
 function StepDetail({ step, running, instances, progress, onOpenLogs }: DetailProps) {
   const m = useMessages()
   const t = m.k8s.progress
   const names = INSTANCE_STEPS.has(step.id) ? (step.args ?? []) : []
-  // 只有已经建出来的虚拟机才有日志可看。
+  // Only VMs that have been created have logs to look at.
   const existing = names.filter((name) => instances.has(name))
   const tracked = running ? names.filter((name) => progress[name]) : []
   if (existing.length === 0 && tracked.length === 0 && !(running && SLOW_STEPS.has(step.id))) {
@@ -146,10 +151,11 @@ function StepDetail({ step, running, instances, progress, onOpenLogs }: DetailPr
   )
 }
 
-// InstanceProgress 是一台虚拟机的启动进展：第几步、在做什么，加一条进度条。
+// InstanceProgress is the start progress of one VM: which step, what it is doing, and a
+// progress bar.
 function InstanceProgress({ name, progress }: { name?: string; progress: Progress }) {
   const m = useMessages()
-  // 正在做第 step 步时，做完的是前面的 step - 1 步。
+  // While step number `step` is running, the completed ones are the step - 1 before it.
   const completed = progress.done ? progress.step : progress.step - 1
   const percent = progress.total > 0 ? Math.min(100, Math.max(0, Math.round((completed / progress.total) * 100))) : 0
   const label = m.instance.progressStep(progress.description)

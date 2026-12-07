@@ -19,50 +19,56 @@ import (
 const eventLimaInstall = "lima:install"
 
 const (
-	// envLimaRelease 指向一个 JSON 文件，用来替换应用内置的 Lima 下载信息（lima.Release 的 JSON 形式）：
-	// 可以把下载地址换成镜像，或者换一个 Lima 版本。校验和同样由这个文件给出。
+	// envLimaRelease points to a JSON file that replaces the Lima download information built into
+	// the app (a lima.Release as JSON): the download address can be changed to a mirror, or another
+	// Lima version can be used. The checksums come from that file as well.
 	envLimaRelease = "LIMA_DESKTOP_LIMA_RELEASE"
-	// envIgnoreSystemLima 非空时不使用系统里安装的 limactl，只使用应用自己下载的那份。
+	// envIgnoreSystemLima, when not empty, means a limactl installed on the system is not used,
+	// only the copy the app downloaded itself.
 	envIgnoreSystemLima = "LIMA_DESKTOP_IGNORE_SYSTEM_LIMA"
 )
 
-// 下载进度事件的阶段。前两个与 lima.InstallDownloading / InstallExtracting 一致，后面是结束状态。
+// Phases of the download progress events. The first two are lima.InstallDownloading /
+// InstallExtracting; the rest are final states.
 const (
 	installDone      = "done"
 	installFailed    = "failed"
 	installCancelled = "cancelled"
 )
 
-// 下载过程中推送进度的最小间隔，免得事件太密。
+// Minimum interval between progress pushes during a download, so that events do not flood.
 const installProgressInterval = 100 * time.Millisecond
 
 func init() {
 	application.RegisterEvent[LimaInstallProgress](eventLimaInstall)
 }
 
-// LimaDownload 描述应用可以代为下载的 Lima。
+// LimaDownload describes the Lima that the app can download for the user.
 type LimaDownload struct {
 	Version string `json:"version"`
-	// Size 是压缩包的字节数；未知时为 0。
+	// Size is the size of the archive in bytes; 0 when unknown.
 	Size int64 `json:"size"`
-	// URL 是压缩包的地址。下载失败时界面会给出它，方便手动下载。
+	// URL is the address of the archive. The UI shows it when the download fails, so that it can
+	// be downloaded by hand.
 	URL string `json:"url"`
-	// Dir 是下载后存放的目录。
+	// Dir is the directory the download is kept in.
 	Dir string `json:"dir"`
 }
 
-// LimaInstallProgress 是下载、安装 Lima 过程中的一次进展。
+// LimaInstallProgress is one progress report while Lima is downloaded and installed.
 type LimaInstallProgress struct {
-	// Phase 取值：downloading、extracting，以及表示结束的 done、failed、cancelled。
+	// Phase is downloading or extracting, or one of the final states done, failed and cancelled.
 	Phase string `json:"phase"`
-	// Done 和 Total 是已下载和总共的字节数；Total 为 0 表示总大小未知。
+	// Done and Total are the downloaded and the total bytes; a Total of 0 means the size is
+	// unknown.
 	Done  int64 `json:"done"`
 	Total int64 `json:"total"`
-	// Error 只在 failed 时有值。
+	// Error is only set with failed.
 	Error string `json:"error"`
 }
 
-// configureLima 确定下载目录，并读取环境变量里与 Lima 有关的设置。
+// configureLima determines the download directory and reads the Lima-related settings from the
+// environment.
 func (s *InstanceService) configureLima() {
 	dir, err := limaInstallDir(runtime.GOOS)
 	if err != nil {
@@ -81,19 +87,20 @@ func (s *InstanceService) configureLima() {
 	}
 }
 
-// limaInstallDir 返回应用下载的 Lima 存放的目录。
-// 这是可执行文件而不是配置，所以放在各系统存放应用数据的位置：
-// macOS 是 ~/Library/Application Support，Linux 是 XDG 数据目录，Windows 是不随账户漫游的 LocalAppData。
+// limaInstallDir returns the directory the Lima downloaded by the app is kept in. It holds
+// executables and not configuration, so it goes where each system keeps application data:
+// ~/Library/Application Support on macOS, the XDG data directory on Linux, and LocalAppData,
+// which does not roam with the account, on Windows.
 func limaInstallDir(goos string) (string, error) {
 	var base string
 	switch goos {
 	case "darwin":
-		// 与 os.UserConfigDir 相同，由下面的兜底处理。
+		// Same as os.UserConfigDir, handled by the fallback below.
 	case "windows":
 		base = os.Getenv("LocalAppData")
 	default:
 		base = os.Getenv("XDG_DATA_HOME")
-		// 按 XDG 规范，相对路径无效，按没有设置处理。
+		// The XDG specification says a relative path is invalid; treat it as not set.
 		if !filepath.IsAbs(base) {
 			home, err := os.UserHomeDir()
 			if err != nil {
@@ -127,7 +134,8 @@ func loadRelease(path string) (lima.Release, error) {
 	return release, nil
 }
 
-// findClient 查找 limactl：系统里安装的优先，其次是应用自己下载的。
+// findClient looks for limactl: one installed on the system first, then the one the app
+// downloaded itself.
 func (s *InstanceService) findClient() (*lima.Client, error) {
 	if s.ignoreSystemLima {
 		bin, ok := lima.InstalledBinary(s.limaDir)
@@ -139,7 +147,8 @@ func (s *InstanceService) findClient() (*lima.Client, error) {
 	return lima.NewClient(s.limaDir)
 }
 
-// limaDownload 返回当前平台可以下载的 Lima；没有时返回 nil。
+// limaDownload returns the Lima that can be downloaded for the current platform, or nil when
+// there is none.
 func (s *InstanceService) limaDownload() *LimaDownload {
 	if s.releaseErr != nil || s.limaDir == "" {
 		return nil
@@ -156,9 +165,11 @@ func (s *InstanceService) limaDownload() *LimaDownload {
 	}
 }
 
-// InstallLima 下载 Lima 并开始使用其中的 limactl，阻塞到完成、失败或被取消；进度通过事件推送。
-// 只在找不到 limactl 时可用。下载属于应用而不是发起它的那个窗口，所以不随调用方的 ctx 取消，
-// 要取消请调用 CancelLimaInstall；被取消不算失败，返回 nil。
+// InstallLima downloads Lima and starts using the limactl in it. It blocks until that is done,
+// has failed or was cancelled; progress is pushed as events. It is only available when no
+// limactl is found. The download belongs to the app and not to the window that started it, so
+// it is not cancelled with the ctx of the caller: call CancelLimaInstall for that. Being
+// cancelled is not a failure and returns nil.
 func (s *InstanceService) InstallLima(_ context.Context) error {
 	s.mu.Lock()
 	var err error
@@ -203,7 +214,7 @@ func (s *InstanceService) InstallLima(_ context.Context) error {
 	return err
 }
 
-// CancelLimaInstall 取消正在进行的下载；没有下载在进行时什么也不做。
+// CancelLimaInstall cancels the download in progress; it does nothing when there is none.
 func (s *InstanceService) CancelLimaInstall() {
 	s.mu.Lock()
 	cancel := s.installCancel
@@ -214,8 +225,9 @@ func (s *InstanceService) CancelLimaInstall() {
 }
 
 func (s *InstanceService) installLima(ctx context.Context) error {
-	// 下载目录里已经有一份能用的（比如另一个应用进程刚装好）：直接启用。
-	// 重新下载不仅多余，替换目录还会打断正在使用它的那个进程。
+	// The download directory already has a working copy (for example another process of the app
+	// just installed it): use it. Downloading again would not only be pointless; replacing the
+	// directory would also disrupt the process that is using it.
 	if bin, ok := lima.InstalledBinary(s.limaDir); ok {
 		client := lima.NewClientWithBinary(bin)
 		if err := s.limactlRuns(client); err == nil {
@@ -226,7 +238,8 @@ func (s *InstanceService) installLima(ctx context.Context) error {
 	var last time.Time
 	var lastPhase string
 	report := func(p lima.InstallProgress) {
-		// 阶段变化和下载完成一定推送，其余的按间隔节流。
+		// A change of phase and the end of the download are always pushed; everything else is
+		// throttled to the interval.
 		finished := p.Total > 0 && p.Done >= p.Total
 		if p.Phase == lastPhase && !finished && time.Since(last) < installProgressInterval {
 			return
@@ -239,7 +252,8 @@ func (s *InstanceService) installLima(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// 文件已经装好，从这里开始不再理会取消：否则磁盘上有了 Lima，应用却不用它。
+	// The files are installed. From here on a cancellation is ignored: otherwise Lima would be on
+	// disk without the app using it.
 	client := lima.NewClientWithBinary(bin)
 	if err := s.limactlRuns(client); err != nil {
 		return fmt.Errorf("the downloaded limactl does not run: %w", err)
@@ -247,7 +261,8 @@ func (s *InstanceService) installLima(ctx context.Context) error {
 	return s.adoptClient(client)
 }
 
-// limactlRuns 确认 limactl 能够执行。只随应用退出而中止，不受取消下载的影响。
+// limactlRuns confirms that limactl can be executed. It is only aborted when the app quits,
+// not when the download is cancelled.
 func (s *InstanceService) limactlRuns(client *lima.Client) error {
 	ctx, cancel := context.WithTimeout(s.baseCtx, listTimeout)
 	defer cancel()
@@ -255,7 +270,7 @@ func (s *InstanceService) limactlRuns(client *lima.Client) error {
 	return err
 }
 
-// adoptClient 开始使用 client，并启动后台循环。
+// adoptClient starts using client and starts the background loops.
 func (s *InstanceService) adoptClient(client *lima.Client) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

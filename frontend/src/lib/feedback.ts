@@ -2,13 +2,14 @@ import { toast } from 'sonner'
 import { messages } from '@/i18n'
 import { errorMessage } from '@/lib/format'
 
-// 操作成功的简短提示。
+// A short notice that an operation succeeded.
 export function notifyOk(message: string) {
   toast.success(message)
 }
 
-// 操作失败：标题说明是哪个操作，正文是 limactl 的报错原文。
-// 报错往往要对照着排查，所以不自动消失，由用户手动关闭。
+// An operation failed: the title says which one, the body is the error of limactl as it came.
+// Errors usually have to be read closely to work out what went wrong, so the notice does not
+// go away by itself; the user closes it.
 export function notifyError(action: string, err: unknown) {
   toast.error(messages().common.failed(action), {
     description: errorMessage(err),
@@ -17,7 +18,7 @@ export function notifyError(action: string, err: unknown) {
   })
 }
 
-// 把一次后端调用包起来：失败时弹出报错，成功时可选地提示。
+// Wraps one backend call: shows the error on failure and, optionally, a notice on success.
 export function run(action: string, call: () => Promise<unknown>, okMessage?: string): Promise<boolean> {
   return call().then(
     () => {

@@ -1,17 +1,20 @@
 #!/bin/sh
-# 带状态的假 limactl：界面端到端测试用它代替真实的 Lima，不接触任何虚拟机。
+# A stateful fake limactl: the UI end-to-end tests use it in place of the real Lima, and no VM is
+# ever touched.
 #
-# 状态都写在 $FAKE_LIMA_ROOT 下：
-#   state/<实例>.status       实例状态（Running / Stopped）
-#   state/<实例>.create.yaml  创建时从标准输入收到的模板
-#   state/events.log          `watch` 持续输出的事件
-#   state/calls.log           每次调用的参数，测试用它确认界面发出了什么命令
-#   vms/<实例>/               实例目录（lima.yaml、ha.stderr.log、kubeconfig）
+# All state is written under $FAKE_LIMA_ROOT:
+#   state/<instance>.status       instance status (Running / Stopped)
+#   state/<instance>.create.yaml  the template received on standard input at creation
+#   state/events.log              the events that `watch` keeps printing
+#   state/calls.log               the arguments of every call; tests use it to check which
+#                                 commands the UI issued
+#   vms/<instance>/               the instance directory (lima.yaml, ha.stderr.log, kubeconfig)
 here=$(cd "$(dirname "$0")" && pwd)
 root=${FAKE_LIMA_ROOT:?FAKE_LIMA_ROOT must point to a writable directory}
 dir=$root/state
 vms=$root/vms
-# 各种"耗时操作"的停顿，让界面上的中间状态来得及出现，又不拖慢测试。
+# Pauses for the "slow operations": long enough for the intermediate states to show up in the UI,
+# short enough not to slow the tests down.
 delay=${FAKE_LIMA_DELAY:-0.3}
 mkdir -p "$dir/disks" "$dir/networks" "$dir/snapshots" "$vms"
 events="$dir/events.log"
@@ -66,18 +69,20 @@ case "$1" in
   watch) exec tail -n 0 -F "$events" ;;
   create)
     name=$(flag name "$@")
-    # 模板走标准输入时（定位符是 -），留一份给测试检查。
+    # When the template comes on standard input (the locator is -), keep a copy for the tests to
+    # check.
     if [ "$(last "$@")" = "-" ]; then cat > "$dir/$name.create.yaml"; fi
     sleep "$delay"
     echo Stopped > "$dir/$name.status"
     c=$(flag cpus "$@"); [ -n "$c" ] && echo "$c" > "$dir/$name.cpus"
-    # k8s 节点里，没带加入令牌的是控制面：它启动后会导出 kubeconfig。
+    # Among k8s nodes, the one without a join token is the control plane: it exports a kubeconfig
+    # once it has started.
     case "$*" in *template:k8s*) k8s=1 ;; *) k8s=""; [ -f "$dir/$name.create.yaml" ] && grep -q kubeadm "$dir/$name.create.yaml" && k8s=1 ;; esac
     if [ -n "$k8s" ]; then case "$*" in *--param=token=*) ;; *) touch "$dir/$name.k8scp" ;; esac; fi
     halog "$name" info "Created instance $name"
     ;;
   validate)
-    # 模板里出现 e2e-invalid 时模拟校验失败。
+    # A template containing e2e-invalid simulates a failed validation.
     file=$(last "$@")
     if [ -f "$file" ] && grep -q "e2e-invalid" "$file"; then echo 'FATA[0000] field `images` must be set' >&2; exit 1; fi
     echo "INFO[0000] $file: OK" >&2
@@ -89,7 +94,8 @@ case "$1" in
     ;;
   start)
     name=$(last "$@")
-    # 名字里带 e2e-fail 的实例模拟启动失败：留下日志，然后以错误退出。
+    # An instance with e2e-fail in its name simulates a failed start: it leaves a log and exits
+    # with an error.
     case "$name" in *e2e-fail*)
       halog "$name" info "Starting VZ (hint: to watch the boot progress, see serialv.log)"
       progress "$name" 1 3 "SSH connection" false; sleep "$delay"
@@ -97,7 +103,8 @@ case "$1" in
       echo 'FATA[0030] did not receive an event with the "running" status' >&2
       exit 1 ;;
     esac
-    # 名字以 e2e-flaky-cp 结尾的实例第一次启动失败，之后正常：用来演练"继续创建"。
+    # An instance whose name ends in e2e-flaky-cp fails its first start and works afterwards: for
+    # rehearsing "resume".
     case "$name" in *e2e-flaky-cp)
       if [ ! -f "$dir/$name.flaked" ]; then
         touch "$dir/$name.flaked"
@@ -130,7 +137,8 @@ case "$1" in
   shell)
     name=$2
     if [ "$#" -le 2 ]; then
-      # 交互式会话：一个简单的回显程序，足够验证内嵌终端的输入输出。
+      # Interactive session: a simple echo program, enough to check the input and output of the
+      # embedded terminal.
       printf 'Welcome to the fake shell of %s\n' "$name"
       while printf 'me@lima-%s:~$ ' "$name" && IFS= read -r line; do
         [ "$line" = "exit" ] && break

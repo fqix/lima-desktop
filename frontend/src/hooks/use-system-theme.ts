@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 
-// shadcn 的深色主题由 <html> 上的 dark 类控制，这里让它跟随系统外观。
+// The dark theme of shadcn is controlled by the dark class on <html>; this makes it follow the
+// system appearance.
 export function useSystemTheme() {
   useEffect(() => {
     const query = window.matchMedia('(prefers-color-scheme: dark)')

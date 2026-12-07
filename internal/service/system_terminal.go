@@ -9,10 +9,11 @@ import (
 	"strings"
 )
 
-// launchTerminal 在系统终端里执行 argv。
+// launchTerminal runs argv in the system terminal.
 //
-// macOS 上的做法是写一个 .command 脚本再交给 `open`：Terminal 会新开窗口执行它，
-// 不需要 AppleScript，也就不会弹出自动化权限的授权框。脚本第一行会把自己删掉。
+// On macOS it writes a .command script and hands it to `open`: Terminal opens a new window to
+// run it. No AppleScript is involved, so no automation permission prompt comes up. The first
+// line of the script deletes the script itself.
 func launchTerminal(argv []string) error {
 	if len(argv) == 0 {
 		return errors.New("empty command")
@@ -46,7 +47,7 @@ func launchTerminal(argv []string) error {
 	}
 }
 
-// terminalScript 生成执行 argv 的 shell 脚本，每个参数都加了引号。
+// terminalScript generates a shell script that runs argv, with every argument quoted.
 func terminalScript(argv []string) string {
 	quoted := make([]string, len(argv))
 	for i, arg := range argv {
@@ -55,7 +56,8 @@ func terminalScript(argv []string) string {
 	return "#!/bin/sh\nrm -f \"$0\"\nexec " + strings.Join(quoted, " ") + "\n"
 }
 
-// shellQuote 用单引号包住参数；参数里的单引号要先结束引号、转义、再重新开始引号。
+// shellQuote wraps an argument in single quotes; for a single quote inside the argument the
+// quoting is closed, the quote escaped, and the quoting opened again.
 func shellQuote(arg string) string {
 	return "'" + strings.ReplaceAll(arg, "'", `'\''`) + "'"
 }

@@ -1,7 +1,7 @@
 const GIB = 1024 ** 3
 const MIB = 1024 ** 2
 
-// 把字节数格式化成 GiB / MiB，最多保留一位小数（4294967296 -> "4 GiB"）。
+// Formats a number of bytes as GiB / MiB with at most one decimal (4294967296 -> "4 GiB").
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) {
     return '—'
@@ -16,7 +16,8 @@ function trimDecimal(value: number): string {
   return value.toFixed(1).replace(/\.0$/, '')
 }
 
-// 把毫秒数格式化成 分:秒，满一小时后是 时:分:秒（252000 -> "4:12"）。
+// Formats milliseconds as minutes:seconds, or hours:minutes:seconds from one hour on (252000
+// -> "4:12").
 export function formatDuration(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000))
   const hours = Math.floor(total / 3600)
@@ -25,7 +26,8 @@ export function formatDuration(ms: number): string {
   return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`
 }
 
-// 给 POSIX shell 的参数加引号；只含安全字符时原样返回，方便阅读。
+// Quotes an argument for a POSIX shell; one made of safe characters only is returned as it is,
+// which is easier to read.
 export function shellQuote(arg: string): string {
   if (/^[A-Za-z0-9_@%+=:,./-]+$/.test(arg)) {
     return arg
@@ -33,7 +35,7 @@ export function shellQuote(arg: string): string {
   return `'${arg.replace(/'/g, `'\\''`)}'`
 }
 
-// 从 Wails 调用抛出的值里取出可读的错误信息。
+// Takes a readable error message out of the value a Wails call throws.
 export function errorMessage(err: unknown): string {
   if (err instanceof Error) {
     return err.message

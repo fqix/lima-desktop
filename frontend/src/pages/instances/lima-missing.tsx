@@ -6,7 +6,8 @@ import { useMessages } from '@/i18n'
 import type { Info } from '@/lib/api'
 import { formatBytes } from '@/lib/format'
 
-// 各系统上 Lima 文档给出的安装命令（https://lima-vm.io/docs/installation/）。
+// The install command the Lima documentation gives for each system
+// (https://lima-vm.io/docs/installation/).
 function installCommand(os: string): string {
   return os === 'windows' ? 'winget install Lima.Lima' : 'brew install lima'
 }
@@ -19,7 +20,8 @@ function hostOf(url: string): string {
   }
 }
 
-// 找不到 limactl 时实例页显示的内容：说明原因，能下载就提供下载，同时给出自己安装的方法。
+// What the instances page shows when no limactl is found: the reason, a download when one is
+// available, and how to install it yourself.
 export function LimaMissing({ info, install }: { info: Info; install: LimaInstallState }) {
   const m = useMessages()
   const t = m.limaInstall
@@ -75,7 +77,7 @@ export function LimaMissing({ info, install }: { info: Info; install: LimaInstal
 function InstallProgress({ progress }: { progress: NonNullable<LimaInstallState['progress']> }) {
   const t = useMessages().limaInstall
   const downloading = progress.phase === 'downloading'
-  // 总大小未知或者在解压时，没有可以显示的百分比。
+  // With an unknown total size, or while extracting, there is no percentage to show.
   const known = downloading && progress.total > 0
   const percent = known ? Math.min(100, Math.round((progress.done / progress.total) * 100)) : undefined
   const label = downloading ? t.downloading : t.extracting

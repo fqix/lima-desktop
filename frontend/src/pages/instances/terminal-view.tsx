@@ -17,14 +17,16 @@ function decodeBase64(data: string): Uint8Array {
   return bytes
 }
 
-// 内嵌终端：后端在伪终端里运行 `limactl shell <实例>`，这里负责显示和输入。
+// The embedded terminal: the backend runs `limactl shell <instance>` in a pseudo-terminal, and
+// this component takes care of display and input.
 export function TerminalView({ instance }: { instance: string }) {
   const m = useMessages()
   const containerRef = useRef<HTMLDivElement | null>(null)
-  // 改变 attempt 会重新建立会话，用于"重新连接"。
+  // Changing attempt opens a new session; used by "reconnect".
   const [attempt, setAttempt] = useState(0)
-  // 会话结束的原因：error 是后端给的原文（正常退出时为空），failedToOpen 表示会话根本没建起来。
-  // 这里只存原因，文案在渲染时再取，切换语言后才会跟着变。
+  // Why the session ended: error is the text from the backend (empty for a normal exit),
+  // failedToOpen means the session was never established. Only the reason is stored; the message
+  // is looked up when rendering, so that it follows a change of language.
   const [ended, setEnded] = useState<{ error: string; failedToOpen: boolean } | null>(null)
 
   useEffect(() => {
@@ -48,7 +50,8 @@ export function TerminalView({ instance }: { instance: string }) {
 
     let disposed = false
     let sessionId: string | null = null
-    // 会话 ID 要等 TerminalOpen 返回才知道，而输出可能先到，先存起来。
+    // The session ID is only known when TerminalOpen returns, and output may arrive before that,
+    // so it is kept until then.
     const early: { id: string; data: string }[] = []
 
     const offData = Events.On(TerminalDataEvent, (event) => {
@@ -68,7 +71,8 @@ export function TerminalView({ instance }: { instance: string }) {
     InstanceService.TerminalOpen(instance, terminal.cols, terminal.rows).then(
       (id) => {
         if (disposed) {
-          // 组件在会话建好之前就卸载了，把刚建的会话关掉。
+          // The component was unmounted before the session was established: close the session that was
+          // just opened.
           InstanceService.TerminalClose(id).catch(() => undefined)
           return
         }
@@ -95,7 +99,7 @@ export function TerminalView({ instance }: { instance: string }) {
     })
 
     const resize = new ResizeObserver(() => {
-      // 所在的标签页被隐藏时尺寸是 0，这时不要去调整。
+      // The size is 0 while the tab it is in is hidden; do not resize then.
       if (container.clientWidth === 0 || container.clientHeight === 0) {
         return
       }

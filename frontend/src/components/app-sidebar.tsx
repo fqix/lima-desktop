@@ -39,7 +39,7 @@ interface NavItem {
   icon: LucideIcon
 }
 
-// 名称在文案表的 nav 里，按 id 取。
+// The names are in nav of the message tables, looked up by id.
 const WORKSPACE: NavItem[] = [
   { id: 'instances', icon: ServerIcon },
   { id: 'kubernetes', icon: ShipWheelIcon },
@@ -57,7 +57,7 @@ interface Props {
   page: PageId
   onNavigate: (page: PageId) => void
   info: Info | null
-  // 实例和集群的总数；还没加载出来时不显示。
+  // The total numbers of instances and clusters; not shown until they have loaded.
   instanceCount: number | null
   clusterCount: number | null
 }

@@ -2,28 +2,30 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Events } from '@wailsio/runtime'
 import { ClusterService, ClustersChanged, type Cluster } from '@/lib/api'
 
-// 一个实例在集群里的身份。
+// What an instance is within a cluster.
 export interface Membership {
   cluster: string
   role: 'control-plane' | 'worker'
 }
 
 export interface ClustersState {
-  // 首次加载完成前为 null。
+  // null until the first load has finished.
   clusters: Cluster[] | null
-  // 实例名 -> 所属集群与角色。
+  // Instance name -> its cluster and role.
   membership: Record<string, Membership>
   reload: () => void
 }
 
-// 集群列表：先主动拉一次，之后靠后端的 clusters:changed 事件保持最新。
+// The cluster list: fetched once, then kept up to date by the clusters:changed event of the
+// backend.
 export function useClusters(enabled: boolean): ClustersState {
   const [clusters, setClusters] = useState<Cluster[] | null>(null)
 
   const reload = useCallback(() => {
     ClusterService.List().then(
       (next) => setClusters(next ?? []),
-      // 读不到就当作没有集群，不打断实例页的使用。
+      // When it cannot be read, act as if there were no clusters, so that the instances page stays
+      // usable.
       () => setClusters([]),
     )
   }, [])

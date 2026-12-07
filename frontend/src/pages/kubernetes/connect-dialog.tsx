@@ -21,7 +21,8 @@ interface Props {
   onClose: () => void
 }
 
-// 连接集群：告诉用户 kubeconfig 在哪、怎么用，并可以查看内容。
+// Connecting to a cluster: tells the user where the kubeconfig is and how to use it, and lets
+// them look at its content.
 export function ConnectDialog({ cluster, onClose }: Props) {
   const m = useMessages()
   const [info, setInfo] = useState<KubeconfigInfo | null>(null)

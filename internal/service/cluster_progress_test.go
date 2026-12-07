@@ -10,7 +10,7 @@ import (
 	"github.com/fqix/lima-desktop/internal/lima"
 )
 
-// planIDs 返回步骤清单的代号，带参数的写成 "代号(参数,参数)"。
+// planIDs returns the IDs of a list of steps; one with arguments is written as "id(arg,arg)".
 func planIDs(plan []ClusterStep) []string {
 	ids := make([]string, len(plan))
 	for i, step := range plan {
@@ -22,7 +22,8 @@ func planIDs(plan []ClusterStep) []string {
 	return ids
 }
 
-// clusterStates 返回某个集群在历次 clusters:changed 事件里的样子，按发出的顺序。
+// clusterStates returns what a cluster looked like in each clusters:changed event, in the
+// order they were sent.
 func clusterStates(rec *recorder, name string) []Cluster {
 	var states []Cluster
 	for _, event := range rec.named(eventClustersChanged) {
@@ -35,7 +36,7 @@ func clusterStates(rec *recorder, name string) []Cluster {
 	return states
 }
 
-// stepsSeen 返回操作进行中依次经过的步骤（相邻重复的合并）。
+// stepsSeen returns the steps an operation went through, in order (adjacent repeats merged).
 func stepsSeen(states []Cluster) []string {
 	var seen []string
 	for _, state := range states {
@@ -84,7 +85,8 @@ func TestCreateClusterReportsItsPlan(t *testing.T) {
 			continue
 		}
 		busy++
-		// 清单从头到尾不变，当前步骤始终是清单里 StepIndex 指的那一项。
+		// The list stays the same from start to end, and the current step is always the item
+		// StepIndex points at.
 		if got := planIDs(state.Plan); !reflect.DeepEqual(got, wantPlan) {
 			t.Fatalf("plan = %q, want %q", got, wantPlan)
 		}
@@ -99,13 +101,13 @@ func TestCreateClusterReportsItsPlan(t *testing.T) {
 	if busy == 0 {
 		t.Fatal("no event showed the cluster while it was being created")
 	}
-	// 每一步都经过了，顺序和清单一致。
+	// Every step was gone through, in the order of the list.
 	wantSteps := []string{"prepare-control-plane", "create-control-plane", "install-addon", "request-join-token", "join-workers"}
 	if got := stepsSeen(states); !reflect.DeepEqual(got, wantSteps) {
 		t.Errorf("steps seen = %q, want %q", got, wantSteps)
 	}
 
-	// 成功后不留下任何进行中的痕迹。
+	// After a success no trace of an operation in progress is left.
 	if final.Plan != nil || final.StepIndex != 0 || final.Step != "" || final.PhaseStartedAt != nil || final.StepStartedAt != nil {
 		t.Errorf("runtime state after success: %+v", final)
 	}
@@ -127,7 +129,8 @@ func TestCreateClusterPlanOmitsWhatWasNotChosen(t *testing.T) {
 	}
 }
 
-// 失败后清单和停下的位置要留着：界面靠它标出是哪一步出的错。
+// After a failure the list and the position it stopped at have to stay: the UI uses them to
+// mark the step that failed.
 func TestFailedOperationKeepsItsPlan(t *testing.T) {
 	c, _, fake, _ := newTestClusters(t)
 	fake.FailOn("create", "FATA[0000] failed to download the image\n")
@@ -148,7 +151,7 @@ func TestFailedOperationKeepsItsPlan(t *testing.T) {
 		t.Errorf("timestamps kept after the failure: %v, %v", failed.PhaseStartedAt, failed.StepStartedAt)
 	}
 
-	// 这些都不写进文件：重新读入后是干净的。
+	// None of this is written to the file: it is clean after reading it back.
 	reloaded := NewClusterService(c.inst)
 	reloaded.init(context.Background(), filepath.Dir(c.path))
 	defer reloaded.ServiceShutdown()
@@ -156,7 +159,7 @@ func TestFailedOperationKeepsItsPlan(t *testing.T) {
 		t.Errorf("reloaded cluster = %+v", got)
 	}
 
-	// 下一次操作开始时换成新的清单，旧的错误也清掉。
+	// When the next operation begins a new list takes its place, and the old error is cleared.
 	fake.ClearFailure("create")
 	fake.SetList(listJSON("dev-cp"))
 	if err := c.Stop("dev"); err != nil {
@@ -174,7 +177,8 @@ func TestStartStopAndDeletePlans(t *testing.T) {
 	seedCluster(t, c, Cluster{Name: "solo", ControlPlane: "solo-cp"})
 	fake.SetList(listJSON("dev-cp", "dev-worker-1", "dev-worker-2", "solo-cp"))
 
-	// lastPlan 执行一次操作，返回它登记的清单和经过的步骤。
+	// lastPlan runs one operation and returns the list it registered and the steps it went
+	// through.
 	lastPlan := func(name string, run func(string) error) ([]string, []string) {
 		t.Helper()
 		before := len(clusterStates(rec, name))
@@ -205,7 +209,8 @@ func TestStartStopAndDeletePlans(t *testing.T) {
 		t.Errorf("start steps = %q, want %q", steps, want)
 	}
 
-	// 没有工作节点的集群：清单里只有控制面那一步，也不会多出一步来。
+	// A cluster without workers: the list has only the control plane step, and no extra step
+	// appears either.
 	plan, steps = lastPlan("solo", c.Stop)
 	if want := []string{"stop-control-plane(solo-cp)"}; !reflect.DeepEqual(plan, want) || !reflect.DeepEqual(steps, []string{"stop-control-plane"}) {
 		t.Errorf("stop plan without workers = %q (steps %q), want %q", plan, steps, want)
@@ -253,38 +258,39 @@ func TestAdvanceStep(t *testing.T) {
 	})
 	started := *cluster.StepStartedAt
 
-	// 停在原地：同一步、同样的参数，不动任何东西。
+	// Staying in place: the same step with the same arguments changes nothing.
 	advanceStep(cluster, "a", nil)
 	if cluster.StepIndex != 0 || !cluster.StepStartedAt.Equal(started) {
 		t.Errorf("advancing to the current step moved it: index %d", cluster.StepIndex)
 	}
 
-	// 同一个代号出现两次时，按参数选。
+	// When the same ID occurs twice, the arguments decide.
 	advanceStep(cluster, "addon", []string{"ingress"})
 	if cluster.StepIndex != 2 || cluster.Step != "addon" || !reflect.DeepEqual(cluster.StepArgs, []string{"ingress"}) {
 		t.Errorf("after advancing to addon(ingress): index %d, step %s %q", cluster.StepIndex, cluster.Step, cluster.StepArgs)
 	}
 
-	// 清单里没有的步骤插在当前步骤后面，后面的顺延。
+	// A step that is not in the list is inserted after the current one, and the rest move back.
 	advanceStep(cluster, "surprise", []string{"x"})
 	if got, want := planIDs(cluster.Plan), []string{"a", "addon(csi)", "addon(ingress)", "surprise(x)", "z(guess)"}; !reflect.DeepEqual(got, want) || cluster.StepIndex != 3 {
 		t.Errorf("plan = %q at index %d, want %q at index 3", got, cluster.StepIndex, want)
 	}
 
-	// 真正执行时的参数替换掉预估的。
+	// The arguments of the actual run replace the estimated ones.
 	advanceStep(cluster, "z", []string{"actual-1", "actual-2"})
 	if got, want := planIDs(cluster.Plan)[4], "z(actual-1,actual-2)"; got != want || cluster.StepIndex != 4 {
 		t.Errorf("last step = %q at index %d, want %q at index 4", got, cluster.StepIndex, want)
 	}
 
-	// 已经是最后一步时，没见过的步骤接在末尾。
+	// At the last step, an unknown step is appended at the end.
 	advanceStep(cluster, "tail", nil)
 	if cluster.StepIndex != 5 || len(cluster.Plan) != 6 || cluster.Plan[5].ID != "tail" {
 		t.Errorf("plan = %q at index %d", planIDs(cluster.Plan), cluster.StepIndex)
 	}
 }
 
-// 启动进展要一直留到操作结束：安装软件、拉镜像的步骤一停就是几分钟，其间没有新事件。
+// Start progress has to stay until the operation ends: steps that install software or pull
+// images sit for minutes without a new event.
 func TestSnapshotKeepsProgressWhileBusy(t *testing.T) {
 	s, fake, _ := newTestService(t)
 	fake.SetList(listJSON("dev-cp", "other"))
@@ -299,7 +305,8 @@ func TestSnapshotKeepsProgressWhileBusy(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.handleEvent(progressEvent("dev-cp", 6))
-	// 不是本应用在操作的实例：进度事件照常转发，但不记下来。
+	// An instance this app is not operating on: the progress event is forwarded as usual but not
+	// recorded.
 	s.handleEvent(progressEvent("other", 2))
 
 	snap, err := s.snapshot(ctx)
@@ -320,7 +327,8 @@ func TestSnapshotKeepsProgressWhileBusy(t *testing.T) {
 		t.Errorf("progress after the operation ended = %#v, want an empty map", snap.Progress)
 	}
 
-	// 下一次操作从头开始，不沿用上一次的进展。
+	// The next operation starts from scratch and does not carry over the progress of the previous
+	// one.
 	if err := s.beginOperation("dev-cp", opStarting); err != nil {
 		t.Fatal(err)
 	}

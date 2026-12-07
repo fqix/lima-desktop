@@ -7,27 +7,32 @@ import (
 	"strings"
 )
 
-// DefaultRegistryMirror 是按仓库配置镜像代理时表示"所有没有单独配置的仓库"的名字，
-// 对应 containerd certs.d 下的 _default 目录。
+// DefaultRegistryMirror is the name that stands for "every registry without a mirror of its
+// own" when mirrors are configured per registry. It corresponds to the _default directory under
+// the certs.d of containerd.
 const DefaultRegistryMirror = "_default"
 
 var (
-	// 镜像仓库形如 registry.cn-hangzhou.aliyuncs.com/google_containers，不带协议。
+	// An image repository looks like registry.cn-hangzhou.aliyuncs.com/google_containers, without
+	// a scheme.
 	imageRepositoryRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]*(?::[0-9]+)?(?:/[A-Za-z0-9][A-Za-z0-9._-]*)*$`)
-	// 仓库的主机名，例如 docker.io、quay.io、registry.example.com:5000。
+	// The host name of a registry, for example docker.io, quay.io, registry.example.com:5000.
 	registryHostRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]*(?::[0-9]+)?$`)
-	// 镜像代理的地址。虚拟机里访问宿主机上的代理常用 http://host.lima.internal:端口，所以也允许 http。
+	// The address of a mirror. A mirror running on the host is usually reached from the VM as
+	// http://host.lima.internal:<port>, so http is allowed as well.
 	mirrorURLRE = regexp.MustCompile(`^https?://[A-Za-z0-9._~:/?#@!&=+,;%-]+$`)
 
-	// 模板里设置 containerd 镜像仓库配置目录的那一段只在使用 mirror 参数时才生效：
+	// The part of the template that sets the registry config directory of containerd only takes
+	// effect when the mirror param is used:
 	//     {{- if .Param.mirror }}
 	//         [plugins."io.containerd.grpc.v1.cri".registry]
 	//           config_path = "/etc/containerd/certs.d"
 	//     {{- end}}
 	registryConfigBlockRE = regexp.MustCompile(`(?m)^[ \t]*\{\{-?\s*if \.Param\.mirror\s*\}\}[ \t]*\n((?:[ \t]*[^{\n][^\n]*\n)*?[ \t]*config_path[^\n]*\n)[ \t]*\{\{-?\s*end\s*\}\}[ \t]*\n`)
-	// 配置写完后重启 containerd 的那一行，按仓库的代理配置要写在它前面。
+	// The line that restarts containerd once the configuration is written; the per-registry mirror
+	// configuration has to be written before it.
 	restartContainerdRE = regexp.MustCompile(`(?m)^([ \t]*)systemctl restart containerd[ \t]*\n`)
-	// kubeadm 配置里的版本行，imageRepository 加在它后面。
+	// The version line of the kubeadm configuration; imageRepository is added after it.
 	kubernetesVersionRE = regexp.MustCompile(`(?m)^([ \t]*)kubernetesVersion:[^\n]*\n`)
 )
 
@@ -36,29 +41,34 @@ const (
 	imagesPullCommand = "kubeadm config images pull"
 )
 
-// RegistryMirror 给一个镜像仓库指定代理：拉取 Registry 上的镜像时先访问 Mirror。
+// RegistryMirror gives a registry a mirror: images of Registry are pulled through Mirror
+// first.
 type RegistryMirror struct {
-	// Registry 是仓库的主机名（docker.io、quay.io……），或 DefaultRegistryMirror 表示其余所有仓库。
+	// Registry is the host name of the registry (docker.io, quay.io, …), or DefaultRegistryMirror
+	// for all the others.
 	Registry string `json:"registry"`
-	// Mirror 是代理的地址，带 http:// 或 https://。
+	// Mirror is the address of the mirror, with http:// or https://.
 	Mirror string `json:"mirror"`
 }
 
-// ImageMirrors 是集群的镜像加速设置。零值表示不加速。
+// ImageMirrors holds the image mirror settings of a cluster. The zero value means no mirrors.
 type ImageMirrors struct {
-	// Repository 替换 Kubernetes 核心镜像（apiserver、etcd、coredns、pause 等）的仓库，
-	// 相当于 minikube 的 --image-repository。为空时用官方的 registry.k8s.io。
+	// Repository replaces the repository of the Kubernetes core images (apiserver, etcd, coredns,
+	// pause and so on), like --image-repository of minikube. Empty means the official
+	// registry.k8s.io.
 	Repository string `json:"repository"`
-	// Registries 是 containerd 按仓库配置的镜像代理，对节点上拉取的所有镜像生效。
+	// Registries are the per-registry mirrors of containerd; they apply to every image pulled on
+	// the node.
 	Registries []RegistryMirror `json:"registries"`
 }
 
-// IsZero 报告是否没有任何加速设置。
+// IsZero reports whether there are no mirror settings at all.
 func (m ImageMirrors) IsZero() bool {
 	return m.Repository == "" && len(m.Registries) == 0
 }
 
-// Validate 检查镜像加速设置。这些值会被写进在虚拟机里执行的脚本，只允许不需要转义的写法。
+// Validate checks the mirror settings. The values end up in a script that runs inside the VM,
+// so only forms that need no escaping are allowed.
 func (m ImageMirrors) Validate() error {
 	if m.Repository != "" && !imageRepositoryRE.MatchString(m.Repository) {
 		return fmt.Errorf("invalid image repository %q (expected host/path without a scheme)", m.Repository)
@@ -79,8 +89,10 @@ func (m ImageMirrors) Validate() error {
 	return nil
 }
 
-// ApplyImageMirrors 把镜像加速设置写进 k8s 模板，控制面和工作节点的模板都要处理。
-// 没有任何设置时原样返回。模板的写法认不出来时报错，而不是生成一个只改了一半的模板。
+// ApplyImageMirrors writes the mirror settings into a k8s template; the templates of the
+// control plane and of the workers both need it. Without any setting the template is returned
+// unchanged. When the template is not written the way this code expects, it returns an error
+// and not a template that is only half changed.
 func ApplyImageMirrors(template string, mirrors ImageMirrors) (string, error) {
 	if err := mirrors.Validate(); err != nil {
 		return "", err
@@ -102,11 +114,15 @@ func ApplyImageMirrors(template string, mirrors ImageMirrors) (string, error) {
 	return template, nil
 }
 
-// applyImageRepository 让 kubeadm 从指定仓库取核心镜像。模板里有四类位置要一起改：
-//   - `kubeadm config images list`：既用于列出要拉的镜像，也用于得出 pause 镜像（写进 containerd 的 sandbox 配置）
-//     和"镜像已拉取"的启动检查；漏掉任何一处，检查的镜像名就和实际拉到的对不上
-//   - `kubeadm config images pull`：实际拉取
-//   - kubeadm 的 ClusterConfiguration：加上 imageRepository，控制面的静态 Pod 才会用这个仓库
+// applyImageRepository makes kubeadm take the core images from the given repository. Three
+// kinds of places in the template have to change together:
+//   - `kubeadm config images list`: used to list the images to pull, to work out the pause
+//     image (written into the sandbox configuration of containerd) and for the "images are
+//     pulled" start-up check; miss one of them and the image names that are checked no longer
+//     match the ones that were pulled
+//   - `kubeadm config images pull`: the actual pull
+//   - the ClusterConfiguration of kubeadm: with imageRepository added, so that the static Pods
+//     of the control plane use the repository too
 func applyImageRepository(template, repository string) (string, error) {
 	flag := " --image-repository=" + repository
 	if !strings.Contains(template, imagesListCommand) || !strings.Contains(template, imagesPullCommand) {
@@ -122,10 +138,12 @@ func applyImageRepository(template, repository string) (string, error) {
 	return template, nil
 }
 
-// applyRegistryMirrors 为每个仓库生成 containerd 的 hosts.toml，并打开 certs.d 配置目录。
+// applyRegistryMirrors generates a containerd hosts.toml for every registry and turns on the
+// certs.d config directory.
 func applyRegistryMirrors(template string, registries []RegistryMirror) (string, error) {
-	// containerd 默认不读 certs.d（实测 2.4.2 生效的 config_path 是空的），模板只在用 mirror 参数时才打开，
-	// 这里去掉那个条件，让它始终生效。
+	// containerd does not read certs.d by default (on 2.4.2 the effective config_path was observed
+	// to be empty), and the template only turns it on when the mirror param is used. The condition
+	// is removed here so that it is always on.
 	block := registryConfigBlockRE.FindStringSubmatchIndex(template)
 	if block == nil {
 		return "", errors.New("this Lima version's k8s template has no recognizable containerd registry section, so registry mirrors cannot be configured")
@@ -143,7 +161,7 @@ func applyRegistryMirrors(template string, registries []RegistryMirror) (string,
 	for _, r := range registries {
 		dir := "/etc/containerd/certs.d/" + r.Registry
 		script.WriteString(indent + "mkdir -p " + dir + "\n")
-		// 定界符加了引号，脚本不会对内容做变量替换。
+		// The delimiter is quoted, so the shell does not expand variables in the content.
 		script.WriteString(indent + "cat <<'EOF' >" + dir + "/hosts.toml\n")
 		script.WriteString(indent + `[host."` + r.Mirror + `"]` + "\n")
 		script.WriteString(indent + `  capabilities = ["pull", "resolve"]` + "\n")
