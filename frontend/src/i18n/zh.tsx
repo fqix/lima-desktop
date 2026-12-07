@@ -675,7 +675,7 @@ export const zh = {
     hostDirShared:
       '所有节点都会把这个目录以可写方式挂载到数据目录，卷的数据放在本机上：任何节点都能读写（支持 ReadWriteMany），删除集群后数据仍然保留。目录不存在时会自动创建。',
     hostDirCaveat:
-      '注意：挂载进来的目录不保留文件属主，chown 不生效。要求数据目录归自己所有的程序（例如 PostgreSQL）不适合放在这里，请留空使用节点本地的目录。这个选项目前只在 macOS 上实测过。',
+      '注意：挂载进来的目录不保留文件属主，chown 不生效（macOS 上被忽略，Linux 上报错）。要求数据目录归自己所有的程序（例如 PostgreSQL）不适合放在这里，请留空使用节点本地的目录。这个选项在 macOS 和 Linux 上实测过，Windows 上没有验证。',
     dataDirInvalid: (label: string) => `${label}：数据目录必须是绝对路径，只能包含字母、数字和 . _ -，并且不能是系统目录`,
     hostDirInvalid: (label: string) => `${label}：宿主机目录必须是绝对路径`,
     storageDirs: (dataDir: string, hostDir: string) =>
