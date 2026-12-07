@@ -100,10 +100,12 @@ type ComponentChoice struct {
 	// node (ReadWriteMany included) and outlive the cluster. When empty, each node keeps its
 	// volumes on its own disk and a volume can only be used on the node it was created on.
 	//
-	// Tested on macOS (vz, virtiofs) with Lima 2.3.0 by TestE2EClusterSharedStorage: pods on two
-	// nodes read each other's files, also when not running as root. File ownership is not kept on
-	// such a mount: every file shows as 0:0 in the guest and chown succeeds without changing
-	// anything, so workloads that insist on owning their data directory do not work on it.
+	// Tested with Lima 2.3.0 by TestE2EClusterSharedStorage, on macOS (vz, virtiofs) and on Linux
+	// (QEMU, 9p): pods on two nodes read each other's files, also when not running as root. File
+	// ownership is not kept on such a mount. On macOS every file shows as 0:0 in the guest and
+	// chown succeeds without changing anything; on Linux files show the uid of the host user and
+	// chown fails with "Operation not permitted". Workloads that insist on owning their data
+	// directory do not work on it.
 	DataDir string `json:"dataDir"`
 	HostDir string `json:"hostDir"`
 }

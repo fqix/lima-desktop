@@ -637,7 +637,7 @@ export const en: Messages = {
     hostDirShared:
       'Every node mounts this directory writable at the data directory, so the volumes are kept on this machine: any node can read and write them (ReadWriteMany works), and the data stays when the cluster is deleted. The directory is created if it does not exist.',
     hostDirCaveat:
-      'Note: the mounted directory does not keep file ownership, and chown has no effect. Programs that insist on owning their data directory (PostgreSQL, for example) do not belong here; leave this empty to use a directory local to each node. So far this option has only been tested on macOS.',
+      'Note: the mounted directory does not keep file ownership, and chown does not work (ignored on macOS, refused on Linux). Programs that insist on owning their data directory (PostgreSQL, for example) do not belong here; leave this empty to use a directory local to each node. This option has been tested on macOS and Linux, not on Windows.',
     dataDirInvalid: (label) =>
       `${label}: the data directory has to be an absolute path made of letters, digits and . _ -, and not a system directory`,
     hostDirInvalid: (label) => `${label}: the host directory has to be an absolute path`,
