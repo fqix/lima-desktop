@@ -30,6 +30,7 @@ import {
 } from '@/components/ui/sidebar'
 import { LANGUAGE_NAMES, setLanguage, useLanguage, useMessages, type Language } from '@/i18n'
 import type { Info } from '@/lib/api'
+import { cn } from '@/lib/utils'
 
 export type PageId = 'instances' | 'kubernetes' | 'disks' | 'networks' | 'diagnostics'
 
@@ -47,6 +48,10 @@ const WORKSPACE: NavItem[] = [
 ]
 
 const SYSTEM: NavItem[] = [{ id: 'diagnostics', icon: StethoscopeIcon }]
+
+// On macOS the title bar is hidden and the traffic-light buttons are drawn over the top-left corner
+// of the sidebar; the other systems keep their own title bar.
+const IS_MAC = /Macintosh/.test(navigator.userAgent)
 
 interface Props {
   page: PageId
@@ -79,9 +84,15 @@ export function AppSidebar({ page, onNavigate, info, instanceCount, clusterCount
 
   return (
     <Sidebar collapsible="icon">
-      {/* 顶部留给 macOS 的红绿灯按钮，同时作为窗口的拖动区域。 */}
-      <SidebarHeader className="app-drag h-12 justify-end pb-1">
-        <span className="truncate px-2 text-sm font-semibold group-data-[collapsible=icon]:hidden">
+      {/* The header is also where the window is dragged. On macOS the traffic lights take up about
+          76px on the left (they are larger and sit lower on recent versions), so the title goes to
+          their right on the same row instead of below them, where they would cover it. The offset is
+          on the title and not on the header: the title is hidden when the sidebar is collapsed, and a
+          header wider than the collapsed sidebar would spill over the page header next to it. */}
+      <SidebarHeader className={cn('app-drag h-12', IS_MAC ? 'justify-center' : 'justify-end pb-1')}>
+        <span
+          className={cn('truncate text-sm font-semibold group-data-[collapsible=icon]:hidden', IS_MAC ? 'pl-20' : 'px-2')}
+        >
           Lima Desktop
         </span>
       </SidebarHeader>
