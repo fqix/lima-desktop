@@ -18,6 +18,7 @@ declare module "@wailsio/runtime" {
             "lima:install": service$0.LimaInstallProgress;
             "terminal:data": service$0.TerminalData;
             "terminal:exit": service$0.TerminalExit;
+            "updates:changed": service$0.UpdateStatus;
         }
     }
 }

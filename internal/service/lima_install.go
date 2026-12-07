@@ -137,6 +137,15 @@ func loadRelease(path string) (lima.Release, error) {
 // findClient looks for limactl: one installed on the system first, then the one the app
 // downloaded itself.
 func (s *InstanceService) findClient() (*lima.Client, error) {
+	return s.findClientFor(s.currentSettings().LimactlPath)
+}
+
+// findClientFor returns a client for the limactl at custom when one is given, and looks for
+// limactl the usual way otherwise.
+func (s *InstanceService) findClientFor(custom string) (*lima.Client, error) {
+	if custom != "" {
+		return s.customClient(custom)
+	}
 	if s.ignoreSystemLima {
 		bin, ok := lima.InstalledBinary(s.limaDir)
 		if !ok {
@@ -150,7 +159,9 @@ func (s *InstanceService) findClient() (*lima.Client, error) {
 // limaDownload returns the Lima that can be downloaded for the current platform, or nil when
 // there is none.
 func (s *InstanceService) limaDownload() *LimaDownload {
-	if s.releaseErr != nil || s.limaDir == "" {
+	// With a limactl chosen in the settings, a download would not be used on the next start: the
+	// way out is to change the setting, which the error says.
+	if s.releaseErr != nil || s.limaDir == "" || s.currentSettings().LimactlPath != "" {
 		return nil
 	}
 	asset, ok := s.release.Asset(runtime.GOOS, runtime.GOARCH)

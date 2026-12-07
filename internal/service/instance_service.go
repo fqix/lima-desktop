@@ -134,6 +134,14 @@ type InstanceService struct {
 	// closed is true once the app has started to quit; no background loop is started after that.
 	closed   bool
 	lastSent []byte
+	// settings are the user's preferences and settingsPath the file they are saved in; without a
+	// path they are not saved. Read and written with mu held.
+	settings     Settings
+	settingsPath string
+	// switchMu makes changes of the limactl in use take turns; switching is true while one is
+	// under way, during which no operation may begin.
+	switchMu  sync.Mutex
+	switching bool
 	// dirs caches instance name -> instance directory and is refreshed with the instance list.
 	dirs map[string]string
 
@@ -150,6 +158,7 @@ func NewInstanceService() *InstanceService {
 		memberOf:     func(string) string { return "" },
 		baseCtx:      context.Background(),
 		release:      lima.DefaultRelease,
+		settings:     defaultSettings(),
 		refreshCh:    make(chan struct{}, 1),
 		operations:   map[string]string{},
 		progress:     map[string]Progress{},
@@ -163,6 +172,7 @@ func NewInstanceService() *InstanceService {
 func (s *InstanceService) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
 	s.baseCtx = ctx
 	s.configureLima()
+	s.configureSettings()
 	client, err := s.findClient()
 	if err != nil {
 		s.initErr = err
@@ -325,9 +335,19 @@ func (s *InstanceService) endOperation(name string) {
 	delete(s.progress, name)
 }
 
+// busy reports whether any instance has an operation in progress.
+func (s *InstanceService) busy() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.operations) > 0
+}
+
 func (s *InstanceService) ready() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.switching {
+		return errSwitchingLimactl
+	}
 	if s.client == nil {
 		if s.initErr != nil {
 			return s.initErr

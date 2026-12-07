@@ -38,3 +38,8 @@ export const TerminalData = "terminal:data";
  */
 export const TerminalExit = "terminal:exit";
 
+/**
+ * Name of the custom event "updates:changed".
+ */
+export const UpdatesChanged = "updates:changed";
+

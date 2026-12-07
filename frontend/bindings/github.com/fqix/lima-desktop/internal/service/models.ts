@@ -6,6 +6,41 @@
 import * as lima$0 from "../lima/models.js";
 
 /**
+ * AppUpdate describes whether and how the app can install a new version of itself, and how far
+ * an installation has got.
+ */
+export interface AppUpdate {
+    /**
+     * Method is how it is installed: "dmg", "appimage", "installer", or "manual" when the app
+     * cannot do it; Reason then says why: "package", "development", "platform" or "not-installed".
+     */
+    "method": string;
+    "reason": string;
+
+    /**
+     * Phase is empty until an installation is started, then "downloading", "installing",
+     * "installed" or "failed".
+     */
+    "phase": string;
+
+    /**
+     * Done and Total are the bytes downloaded so far and in all; Total is 0 while unknown.
+     */
+    "done": number;
+    "total": number;
+
+    /**
+     * Version is the version that is being installed or was installed.
+     */
+    "version": string;
+
+    /**
+     * Error is only set with "failed".
+     */
+    "error": string;
+}
+
+/**
  * Cluster is a Kubernetes cluster created by this app. Lima itself has no notion of a cluster;
  * which instances belong to which cluster is kept in the app's own configuration file.
  */
@@ -326,6 +361,50 @@ export interface Progress {
 }
 
 /**
+ * Settings are the user's preferences, kept in settings.json in the configuration directory of
+ * the app.
+ */
+export interface Settings {
+    /**
+     * LimactlPath is the limactl to use. Empty means the app finds one itself: in PATH, in the
+     * usual install locations, then the copy it downloaded.
+     */
+    "limactlPath": string;
+
+    /**
+     * AutoCheckUpdates makes the app look for new versions of itself and of Lima when it starts,
+     * at most once a day.
+     */
+    "autoCheckUpdates": boolean;
+
+    /**
+     * Updates is what the latest check found; it is kept so that the app can say that a new
+     * version exists without asking again on every start.
+     */
+    "updates": UpdateState;
+}
+
+/**
+ * SettingsView is what the settings page shows.
+ */
+export interface SettingsView {
+    "settings": Settings;
+
+    /**
+     * Limactl describes the limactl in use, and LimactlSource where it comes from: "custom"
+     * (chosen in the settings), "system" (found on the system) or "managed" (downloaded by the
+     * app); empty when there is none.
+     */
+    "limactl": Info;
+    "limactlSource": string;
+
+    /**
+     * AppVersion is the version of the running app.
+     */
+    "appVersion": string;
+}
+
+/**
  * Snapshot is the complete picture of the instances at one moment.
  */
 export interface Snapshot {
@@ -371,10 +450,80 @@ export interface TerminalExit {
 }
 
 /**
+ * UpdateState is the result of the latest successful update check.
+ */
+export interface UpdateState {
+    /**
+     * CheckedAt is the zero time when no check has succeeded yet.
+     */
+    "checkedAt": string;
+
+    /**
+     * App and Lima are the latest released versions, without a leading v.
+     */
+    "app": string;
+    "lima": string;
+}
+
+/**
+ * UpdateStatus is what the app knows about new versions of itself and of Lima.
+ */
+export interface UpdateStatus {
+    "app": VersionCheck;
+    "lima": VersionCheck;
+
+    /**
+     * CheckedAt is when the versions were last looked up successfully; nil when never.
+     */
+    "checkedAt": string | null;
+
+    /**
+     * AppUpdate says whether the app can install a new version of itself, and how far an
+     * installation has got.
+     */
+    "appUpdate": AppUpdate;
+
+    /**
+     * Checking is true while a check is under way.
+     */
+    "checking": boolean;
+
+    /**
+     * Error is why the latest check failed; empty when it succeeded.
+     */
+    "error": string;
+}
+
+/**
  * ValidateResult is the result of validating a template; when it is not valid, Output holds
  * the reason limactl gave.
  */
 export interface ValidateResult {
     "ok": boolean;
     "output": string;
+}
+
+/**
+ * VersionCheck compares the version in use with the latest released one.
+ */
+export interface VersionCheck {
+    /**
+     * Current is the version in use; empty when it is not known (no limactl, for example).
+     */
+    "current": string;
+
+    /**
+     * Latest is the latest released version; empty until a check has succeeded.
+     */
+    "latest": string;
+
+    /**
+     * Available is true when Latest is newer than Current.
+     */
+    "available": boolean;
+
+    /**
+     * URL is the page of the latest release; empty when Latest is.
+     */
+    "url": string;
 }

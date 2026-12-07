@@ -6,12 +6,14 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { useClusters } from '@/hooks/use-clusters'
 import { useInstances } from '@/hooks/use-instances'
 import { useSystemTheme } from '@/hooks/use-system-theme'
+import { useUpdates } from '@/hooks/use-updates'
 import { DiagnosticsPage } from '@/pages/diagnostics/diagnostics-page'
 import { DisksPage } from '@/pages/disks/disks-page'
 import type { DetailTab } from '@/pages/instances/instance-detail'
 import { InstancesPage, type InstanceView } from '@/pages/instances/instances-page'
 import { KubernetesPage } from '@/pages/kubernetes/kubernetes-page'
 import { NetworksPage } from '@/pages/networks/networks-page'
+import { SettingsPage } from '@/pages/settings/settings-page'
 
 function App() {
   useSystemTheme()
@@ -25,6 +27,7 @@ function App() {
   const state = useInstances()
   const available = state.info?.available ?? false
   const clusters = useClusters(available)
+  const updates = useUpdates()
 
   const navigate = useCallback((next: PageId) => {
     setPage(next)
@@ -54,6 +57,7 @@ function App() {
           info={state.info}
           instanceCount={state.instances?.length ?? null}
           clusterCount={clusters.clusters?.length ?? null}
+          updateAvailable={Boolean(updates?.app.available || updates?.lima.available)}
         />
         <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
           {page === 'instances' && (
@@ -80,6 +84,7 @@ function App() {
           {page === 'disks' && <DisksPage available={available} />}
           {page === 'networks' && <NetworksPage available={available} />}
           {page === 'diagnostics' && <DiagnosticsPage info={state.info} />}
+          {page === 'settings' && <SettingsPage updates={updates} onLimactlChanged={state.refreshInfo} />}
         </SidebarInset>
       </SidebarProvider>
       <Toaster position="bottom-right" />

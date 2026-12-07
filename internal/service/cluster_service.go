@@ -268,6 +268,18 @@ func (c *ClusterService) init(ctx context.Context, dir string) {
 	}
 }
 
+// busy reports whether any cluster has an operation in progress.
+func (c *ClusterService) busy() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, cluster := range c.clusters {
+		if cluster.Phase != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // List returns all clusters, sorted by name.
 func (c *ClusterService) List() []Cluster {
 	c.mu.Lock()

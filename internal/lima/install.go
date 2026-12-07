@@ -229,7 +229,7 @@ func InstalledBinary(root string) (string, bool) {
 	if len(versions) == 0 {
 		return "", false
 	}
-	slices.SortFunc(versions, compareVersions)
+	slices.SortFunc(versions, CompareVersions)
 	latest := versions[len(versions)-1]
 	return filepath.Join(root, latest, "bin", executableName(runtime.GOOS)), true
 }
@@ -257,6 +257,17 @@ func removeStaleTemp(root string) {
 		}
 		_ = os.RemoveAll(filepath.Join(root, name))
 	}
+}
+
+// Download saves the content of url as a temporary file in dir and returns its path, reporting
+// progress on the way. The content has to match asset.SHA256; when it does not, or when the
+// download stalls or is larger than expected, it returns an error and leaves no file behind.
+// report may be nil.
+func Download(ctx context.Context, url string, asset Asset, dir string, report func(InstallProgress)) (string, error) {
+	if report == nil {
+		report = func(InstallProgress) {}
+	}
+	return download(ctx, url, asset, dir, report)
 }
 
 // download saves the content of url as a temporary file in dir and returns its path; when the
@@ -554,11 +565,11 @@ func isExecutable(path string) bool {
 	return runtime.GOOS == "windows" || info.Mode()&0o111 != 0
 }
 
-// compareVersions compares version numbers such as "2.10.0" part by part: the leading number
+// CompareVersions compares version numbers such as "2.10.0" part by part: the leading number
 // of each part first, then the suffix when the numbers are equal, where no suffix is the larger
 // one ("2.4.0" is greater than "2.4.0-rc1"); when all shared parts are equal, the version with
 // more parts is the larger one.
-func compareVersions(a, b string) int {
+func CompareVersions(a, b string) int {
 	as, bs := strings.Split(a, "."), strings.Split(b, ".")
 	for i := 0; i < len(as) && i < len(bs); i++ {
 		an, aSuffix := splitVersionPart(as[i])

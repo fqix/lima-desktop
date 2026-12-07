@@ -104,6 +104,9 @@ const child = spawn(binary, [], {
     XDG_DATA_HOME: path.join(home, '.local', 'share'),
     // The downloaded fake limactl writes its state here.
     FAKE_LIMA_ROOT: lima,
+    // The check for new versions must not reach github.com from a test. The file server answers
+    // 404 to it, which the app takes as "could not check".
+    LIMA_DESKTOP_UPDATE_BASE_URL: `http://127.0.0.1:${downloadPort}`,
     WAILS_SERVER_PORT: port,
   },
 })

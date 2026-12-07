@@ -151,6 +151,13 @@ cd lima-desktop && wails3 package
 }
 ```
 
+### 设置
+
+侧边栏的 **设置** 里有两项，保存在应用配置目录下的 `settings.json` 中。
+
+- **limactl 位置**：默认由应用自己查找 `limactl`，依次是 `PATH`、常见的安装位置、应用自己下载的那份。也可以指定要用的那一个，比如你自己编译的另一个版本的 Lima。修改立即生效；有实例或集群操作在进行时会被拒绝。
+- **更新**：应用启动时（每天最多一次）会查看 Lima Desktop 和 Lima 有没有更新的发布，有的话在「设置」入口上标出来。检查只是向 github.com 询问这两个仓库的 `releases/latest` 指向哪个版本，不会发送任何关于你或你的机器的信息。可以关掉，也可以点 **立即检查** 手动查。Lima Desktop 有新版本时，**下载并安装** 会把它下载下来，用发布页的 `SHA256SUMS` 核对后替换正在运行的这一份，重启应用后生效。这适用于 macOS 上 `/Applications` 里的应用、Linux 上的 AppImage，以及 Windows（通过运行安装程序）。用 `.deb`、`.rpm` 或 pacman 包安装的那份需要管理员权限才能替换，这时应用会给出一键安装命令让你在终端里运行。想换个地方查（比如镜像），启动应用时把 `LIMA_DESKTOP_UPDATE_BASE_URL` 设成用来代替 `https://github.com` 的地址。
+
 ## 开发
 
 开发模式，前端和 Go 后端的改动都会热重载：

@@ -540,10 +540,10 @@ func TestCompareVersions(t *testing.T) {
 	ordered := []string{"1.9.9", "2.0.0", "2.3.0", "2.3.1", "2.4.0-beta1", "2.4.0-rc1", "2.4.0", "2.10.0", "2.10.0.1", "10.0.0"}
 	for i := range ordered {
 		for j := range ordered {
-			got := compareVersions(ordered[i], ordered[j])
+			got := CompareVersions(ordered[i], ordered[j])
 			switch {
 			case i < j && got >= 0, i > j && got <= 0, i == j && got != 0:
-				t.Errorf("compareVersions(%q, %q) = %d", ordered[i], ordered[j], got)
+				t.Errorf("CompareVersions(%q, %q) = %d", ordered[i], ordered[j], got)
 			}
 		}
 	}

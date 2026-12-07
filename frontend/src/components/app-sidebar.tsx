@@ -3,6 +3,7 @@ import {
   LanguagesIcon,
   NetworkIcon,
   ServerIcon,
+  SettingsIcon,
   ShipWheelIcon,
   StethoscopeIcon,
   type LucideIcon,
@@ -32,7 +33,7 @@ import { LANGUAGE_NAMES, setLanguage, useLanguage, useMessages, type Language } 
 import type { Info } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
-export type PageId = 'instances' | 'kubernetes' | 'disks' | 'networks' | 'diagnostics'
+export type PageId = 'instances' | 'kubernetes' | 'disks' | 'networks' | 'diagnostics' | 'settings'
 
 interface NavItem {
   id: PageId
@@ -47,7 +48,10 @@ const WORKSPACE: NavItem[] = [
   { id: 'networks', icon: NetworkIcon },
 ]
 
-const SYSTEM: NavItem[] = [{ id: 'diagnostics', icon: StethoscopeIcon }]
+const SYSTEM: NavItem[] = [
+  { id: 'diagnostics', icon: StethoscopeIcon },
+  { id: 'settings', icon: SettingsIcon },
+]
 
 // On macOS the title bar is hidden and the traffic-light buttons are drawn over the top-left corner
 // of the sidebar; the other systems keep their own title bar.
@@ -60,9 +64,11 @@ interface Props {
   // The total numbers of instances and clusters; not shown until they have loaded.
   instanceCount: number | null
   clusterCount: number | null
+  // A new version of the app or of Lima is known to exist; marks the settings entry.
+  updateAvailable: boolean
 }
 
-export function AppSidebar({ page, onNavigate, info, instanceCount, clusterCount }: Props) {
+export function AppSidebar({ page, onNavigate, info, instanceCount, clusterCount, updateAvailable }: Props) {
   const m = useMessages()
   const language = useLanguage()
   const counts: Partial<Record<PageId, number | null>> = { instances: instanceCount, kubernetes: clusterCount }
@@ -79,6 +85,7 @@ export function AppSidebar({ page, onNavigate, info, instanceCount, clusterCount
           <span>{m.nav[item.id]}</span>
         </SidebarMenuButton>
         {typeof counts[item.id] === 'number' && <SidebarMenuBadge>{counts[item.id]}</SidebarMenuBadge>}
+        {item.id === 'settings' && updateAvailable && <SidebarMenuBadge className="text-primary">{m.settings.updateBadge}</SidebarMenuBadge>}
       </SidebarMenuItem>
     ))
 

@@ -40,6 +40,9 @@ export interface InstancesState {
   // Why loading the instance list failed.
   loadError: string | null
   reload: () => void
+  // Asks again whether limactl is available and reads the instances from it; for after the
+  // limactl in use was changed.
+  refreshInfo: () => void
   install: LimaInstallState
 }
 
@@ -222,5 +225,5 @@ export function useInstances(): InstancesState {
     start: startInstall,
     cancel: cancelInstall,
   }
-  return { info, instances, operations, progress: mergedProgress, loadError, reload, install }
+  return { info, instances, operations, progress: mergedProgress, loadError, reload, refreshInfo, install }
 }

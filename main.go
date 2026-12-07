@@ -17,6 +17,12 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
+// build/config.yml holds the version of the app; the release workflow writes the version of the
+// tag into it before building. Embedding it tells the running app which version it is.
+//
+//go:embed build/config.yml
+var buildConfig string
+
 // main function serves as the application's entry point. It initializes the application, creates a window,
 // then runs the application and logs any error that might occur.
 func main() {
@@ -27,14 +33,17 @@ func main() {
 	// 'Services' is a list of Go struct instances. The frontend has access to the methods of these instances.
 	// 'Mac' options tailor the application when running an macOS.
 	instances := service.NewInstanceService()
+	clusters := service.NewClusterService(instances)
 	app := application.New(application.Options{
 		Name:        "Lima Desktop",
 		Description: "Desktop client for Lima virtual machines",
 		// The order matters: the cluster service drives limactl through the instance service, which
-		// therefore has to start first.
+		// therefore has to start first; the settings service reads the settings that the instance
+		// service loads.
 		Services: []application.Service{
 			application.NewService(instances),
-			application.NewService(service.NewClusterService(instances)),
+			application.NewService(clusters),
+			application.NewService(service.NewSettingsService(instances, clusters, service.AppVersion(buildConfig))),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),

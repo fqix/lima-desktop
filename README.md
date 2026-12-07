@@ -151,6 +151,13 @@ When no `limactl` is found, **Download Lima** on the instance page fetches it fo
 }
 ```
 
+### Settings
+
+**Settings** in the sidebar holds two things. They are saved in `settings.json` in the configuration directory of the app.
+
+- **limactl location.** By default the app finds `limactl` itself: in `PATH`, in the usual install locations, then the copy it downloaded. You can instead give the path of the one to use, for example another Lima version you built yourself. The change applies at once; it is refused while an instance or cluster operation is running.
+- **Updates.** When it starts, at most once a day, the app looks for a newer release of Lima Desktop and of Lima, and marks the Settings entry when there is one. The check only asks github.com where `releases/latest` of the two repositories points to; nothing about you or your machine is sent. You can turn it off, or check by hand with **Check now**. When there is a newer Lima Desktop, **Download and install** fetches it, checks it against the `SHA256SUMS` of the release and replaces the running copy; the new version is used after a restart. That works for the app in `/Applications` on macOS, for the AppImage on Linux and, by running the installer, on Windows. A copy installed from a `.deb`, `.rpm` or pacman package needs administrator rights to be replaced, so there the app shows the one-line install command to run instead. To look somewhere else, such as a mirror, start the app with `LIMA_DESKTOP_UPDATE_BASE_URL` set to the address that replaces `https://github.com`.
+
 ## Development
 
 Run in development mode with hot reload for both the frontend and the Go backend:

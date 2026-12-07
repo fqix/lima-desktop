@@ -3,12 +3,15 @@
 
 import * as ClusterService from "./clusterservice.js";
 import * as InstanceService from "./instanceservice.js";
+import * as SettingsService from "./settingsservice.js";
 export {
     ClusterService,
-    InstanceService
+    InstanceService,
+    SettingsService
 };
 
 export type {
+    AppUpdate,
     Cluster,
     ClusterOptions,
     ClusterStep,
@@ -22,8 +25,13 @@ export type {
     NodeSize,
     PendingCreate,
     Progress,
+    Settings,
+    SettingsView,
     Snapshot,
     TerminalData,
     TerminalExit,
-    ValidateResult
+    UpdateState,
+    UpdateStatus,
+    ValidateResult,
+    VersionCheck
 } from "./models.js";

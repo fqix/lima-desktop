@@ -37,7 +37,7 @@ export function createdTemplate(instance: string): string {
 }
 
 // openPage opens the app and switches to one of the pages in the sidebar.
-export async function openPage(page: Page, name: '实例' | 'Kubernetes' | '磁盘' | '网络' | '诊断与维护') {
+export async function openPage(page: Page, name: '实例' | 'Kubernetes' | '磁盘' | '网络' | '诊断与维护' | '设置') {
   await page.goto('/')
   await page.getByRole('button', { name, exact: true }).click()
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
