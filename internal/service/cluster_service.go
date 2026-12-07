@@ -891,8 +891,12 @@ func (c *ClusterService) Delete(name string) error {
 	// to work with.
 	cluster, _ = c.get(name)
 	c.background(name, func(ctx context.Context) error {
-		nodes := append(append([]string{}, cluster.Workers...), cluster.ControlPlane)
-		if err := forEach(nodes, func(node string) error { return c.deleteInstance(ctx, node) }); err != nil {
+		// The workers go in parallel, the control plane after them on its own. With QEMU on Linux,
+		// deleting the last two instances on the user-v2 network at the same time was seen to make
+		// one limactl fail while stopping the daemon of that network (see deleteInstance). Every
+		// node is attempted, also when another one failed.
+		workersErr := forEach(cluster.Workers, func(node string) error { return c.deleteInstance(ctx, node) })
+		if err := errors.Join(workersErr, c.deleteInstance(ctx, cluster.ControlPlane)); err != nil {
 			return err
 		}
 		c.mu.Lock()
@@ -1065,7 +1069,20 @@ func (c *ClusterService) deleteInstance(ctx context.Context, instance string) er
 	if _, exists := states[instance]; !exists {
 		return nil
 	}
-	return c.inst.Delete(ctx, instance, true)
+	err = c.inst.Delete(ctx, instance, true)
+	if err == nil {
+		return nil
+	}
+	// limactl can exit with an error after it has deleted the instance: with QEMU on Linux,
+	// Lima 2.3.0 was seen to fail with "failed to stop usernet `user-v2`" right after logging
+	// that the instance was deleted. What counts is whether the instance is gone.
+	if after, listErr := c.states(ctx); listErr == nil {
+		if _, exists := after[instance]; !exists {
+			log.Printf("delete instance %s: limactl reported an error, but the instance is gone: %v", instance, err)
+			return nil
+		}
+	}
+	return err
 }
 
 // takenInstance is the default implementation of taken: it looks the names up in the current
