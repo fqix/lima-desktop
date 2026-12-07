@@ -659,6 +659,8 @@ export const zh = {
     manifestsRequired: (label: string) => `${label}：请填写至少一个清单地址`,
     manifestInvalid: (label: string, url: string) => `${label}：清单地址必须是 https 链接，且不能含空格或引号（${url}）`,
     versionInvalid: (label: string, example: string) => `${label}：版本号的写法不对，例如 ${example}`,
+    localPathDir: (dir: string) =>
+      `数据目录：每个节点自己磁盘上的 ${dir}，用到时自动创建，不需要挂载宿主机目录。卷跟着节点走，节点删除后数据随之删除。`,
     customManifests: (urls: string) => `自定义清单：${urls}`,
     component: '组件',
     version: '版本',
