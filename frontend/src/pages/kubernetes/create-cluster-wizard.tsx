@@ -67,6 +67,11 @@ type Kind = 'cni' | 'csi' | 'ingress'
 // 各类组件的标题和说明在文案表的 clusterWizard.kinds 里。
 const KINDS: Kind[] = ['cni', 'csi', 'ingress']
 
+// Where local-path-provisioner keeps its volumes: the default in the local-path-config ConfigMap of
+// the official manifest, which applies to every node.
+const LOCAL_PATH = 'local-path'
+const LOCAL_PATH_DIR = '/opt/local-path-provisioner'
+
 interface SizeText {
   cpus: string
   memory: string
@@ -92,19 +97,24 @@ export function CreateClusterWizard({ existingClusters, existingInstances, onClo
   const w = m.clusterWizard
   const steps = w.steps
   const [step, setStep] = useState(0)
-  const [name, setName] = useState('')
+  const [suggestedName] = useState(() => defaultClusterName(existingClusters, existingInstances))
+  const [name, setName] = useState(suggestedName)
   const [release, setRelease] = useState('')
   // 可选的发行分支，从新到旧；读不到时只提供"模板默认"。
   const [releases, setReleases] = useState<string[]>([])
   const [apiPort, setApiPort] = useState('')
-  const [workers, setWorkers] = useState('2')
+  // A single node by default: Lima's k8s template removes the control-plane taint, so the control
+  // plane alone can run workloads.
+  const [workers, setWorkers] = useState('0')
   const [controlPlane, setControlPlane] = useState<SizeText>({ cpus: '2', memory: '4', disk: '40' })
   const [worker, setWorker] = useState<SizeText>({ cpus: '2', memory: '4', disk: '40' })
 
   const [catalog, setCatalog] = useState<ComponentCatalog | null>(null)
   const [choices, setChoices] = useState<Record<Kind, ChoiceText>>({
     cni: { id: 'flannel', version: '', manifests: '' },
-    csi: { id: 'none', version: '', manifests: '' },
+    // local-path by default: it needs no mount and gives the cluster a default StorageClass, so PVCs
+    // work out of the box.
+    csi: { id: LOCAL_PATH, version: '', manifests: '' },
     ingress: { id: 'none', version: '', manifests: '' },
   })
 
@@ -301,6 +311,9 @@ export function CreateClusterWizard({ existingClusters, existingInstances, onClo
                     autoCapitalize="off"
                     spellCheck={false}
                     value={name}
+                    // While the name is still the prefilled one it is selected on focus, so that typing
+                    // replaces it. A name the user typed is left alone.
+                    onFocus={(event) => name === suggestedName && event.target.select()}
                     onChange={(event) => setName(event.target.value)}
                   />
                 </Field>
@@ -596,6 +609,20 @@ function choiceProblem(m: Messages, label: string, choice: ChoiceText, options: 
   return null
 }
 
+// The prefilled cluster name: the first of k8s, k8s-2, k8s-3 … that is free. A name is taken when a
+// cluster already has it, or when an instance is called <name>-cp or <name>-worker-N, which are the
+// names the nodes would get.
+function defaultClusterName(clusters: string[], instances: string[]): string {
+  const taken = (candidate: string) =>
+    clusters.includes(candidate) ||
+    instances.some((instance) => instance === `${candidate}-cp` || instance.startsWith(`${candidate}-worker-`))
+  let candidate = 'k8s'
+  for (let n = 2; taken(candidate); n++) {
+    candidate = `k8s-${n}`
+  }
+  return candidate
+}
+
 function describeChoice(m: Messages, choice: ChoiceText, options: Component[]): string {
   const option = options.find((item) => item.id === choice.id)
   if (choice.id === CUSTOM) {
@@ -653,6 +680,9 @@ function ComponentField({ kind, title, hint, options, value, onChange }: Compone
         )}
       </div>
       {option && <p className="text-xs text-muted-foreground">{m.common.localized(option.description)}</p>}
+      {kind === 'csi' && value.id === LOCAL_PATH && (
+        <p className="text-xs text-muted-foreground">{m.clusterWizard.localPathDir(LOCAL_PATH_DIR)}</p>
+      )}
       {value.id === CUSTOM && (
         <div className="grid gap-2">
           <Label htmlFor={`component-${kind}-manifests`}>{m.clusterWizard.manifests}</Label>

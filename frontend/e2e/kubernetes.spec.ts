@@ -20,15 +20,21 @@ test('向导创建带镜像加速的多节点集群', async ({ page }) => {
   const next = wizard.getByRole('button', { name: '下一步' })
 
   // 基本信息
+  // The name is prefilled with one that is free; it can be used as is or changed.
+  await expect(wizard.getByLabel('集群名称')).toHaveValue(/^k8s(-\d+)?$/)
   await wizard.getByLabel('集群名称').fill(CLUSTER)
   await wizard.getByLabel('API 端口（宿主机）').fill(API_PORT)
   await next.click()
 
-  // 节点
+  // Nodes: a single-node cluster by default.
+  await expect(wizard.getByLabel('工作节点数')).toHaveValue('0')
   await wizard.getByLabel('工作节点数').fill('2')
   await next.click()
 
-  // 组件：CNI 等保持默认，只打开镜像加速。
+  // Components: the CNI and the storage stay at their defaults (flannel, local-path); only the
+  // registry mirrors are turned on.
+  await expect(wizard.locator('#component-csi')).toContainText('local-path-provisioner')
+  await expect(wizard.getByText('/opt/local-path-provisioner')).toBeVisible()
   await wizard.getByLabel('Kubernetes 核心镜像仓库').click()
   await page.getByRole('option', { name: '阿里云（minikube 国内镜像）' }).click()
   await wizard.getByLabel(/按仓库的镜像代理/).fill('docker.io=https://mirror.gcr.io')
@@ -55,6 +61,7 @@ test('向导创建带镜像加速的多节点集群', async ({ page }) => {
   await expect(steps.getByRole('listitem')).toContainText([
     '准备',
     `创建并启动控制面 ${NODES[0]}`,
+    '安装存储（CSI）组件',
     '向控制面申请加入令牌',
     `创建并加入 2 个工作节点：${NODES[1]}、${NODES[2]}`,
   ])

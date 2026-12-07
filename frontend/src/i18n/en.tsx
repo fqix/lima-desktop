@@ -626,6 +626,8 @@ export const en: Messages = {
     manifestsRequired: (label) => `${label}: enter at least one manifest URL`,
     manifestInvalid: (label, url) => `${label}: a manifest URL must be an https link without spaces or quotes (${url})`,
     versionInvalid: (label, example) => `${label}: the version is not valid, e.g. ${example}`,
+    localPathDir: (dir) =>
+      `Data directory: ${dir} on each node's own disk, created on demand; no host directory has to be mounted. A volume stays on its node and is gone when the node is deleted.`,
     customManifests: (urls) => `Custom manifests: ${urls}`,
     component: 'Component',
     version: 'Version',
