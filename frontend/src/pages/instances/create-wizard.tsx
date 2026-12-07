@@ -32,7 +32,8 @@ import { errorMessage } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { MountsField, mountsProblem, splitLines, type MountMode } from './mounts-field'
 
-// 模板分类：Lima 模板 README 里的小标题，顺序就是显示顺序。界面上的名称在文案表的 wizard.categories 里。
+// Template categories: the subheadings of the Lima template README, in the order they are
+// shown. Their names in the UI are in wizard.categories of the message tables.
 const CATEGORY_ORDER = [
   'Default',
   'Linux distributions',
@@ -60,7 +61,8 @@ function categoryLabel(m: Messages, key: string): string {
   return lookup(m.wizard.categories, key)
 }
 
-// Select 不允许空字符串作为选项值，用这个值表示"沿用模板默认"。
+// Select does not allow an empty string as an option value; this value stands for "as the
+// template says".
 const DEFAULT_CHOICE = 'default'
 
 const ARCH_CHOICES = ['aarch64', 'x86_64', 'riscv64', 'armv7l', 's390x', 'ppc64le']
@@ -72,7 +74,7 @@ interface Props {
   onClose: () => void
 }
 
-// 新建实例向导，对应 `limactl create`（可选接着 `limactl start`）。
+// The wizard for a new instance, for `limactl create` (optionally followed by `limactl start`).
 export function CreateWizard({ existingNames, onClose }: Props) {
   const m = useMessages()
   const steps = m.wizard.steps
@@ -118,7 +120,8 @@ export function CreateWizard({ existingNames, onClose }: Props) {
     }
   }, [])
 
-  // 分类按钮：推荐、README 里出现过的各个分类，最后是没有说明的"其他"。
+  // Category buttons: recommended, the categories that occur in the README, and last "other" for
+  // templates without a description.
   const categories = useMemo(() => {
     const all = defaults?.templates ?? []
     const seen: string[] = []
@@ -135,13 +138,14 @@ export function CreateWizard({ existingNames, onClose }: Props) {
 
   const templates = useMemo(() => {
     const keyword = filter.trim().toLowerCase()
-    // default 排最前，推荐的其次，实验性模板排最后，其余按名称排序。
+    // default comes first, recommended ones next, experimental templates last; the rest is sorted
+    // by name.
     const rank = (item: Template) =>
       item.name === 'default' ? 0 : item.recommended ? 1 : item.name.startsWith('experimental/') ? 3 : 2
     return (defaults?.templates ?? [])
       .filter((item) => {
         if (keyword) {
-          // 搜索时不受分类限制，名称和说明都参与匹配。
+          // A search is not limited to the category, and matches on both name and description.
           return item.name.toLowerCase().includes(keyword) || item.description.toLowerCase().includes(keyword)
         }
         if (category === ALL_CATEGORY) {
@@ -180,7 +184,7 @@ export function CreateWizard({ existingNames, onClose }: Props) {
     params: parsedParams.values,
   }
 
-  // 每一步各自的问题；有问题时不能进入下一步。
+  // The problem of each step, if any; a step with a problem cannot be left for the next one.
   const problems: (string | null)[] = [
     !name
       ? m.wizard.nameRequired
@@ -223,7 +227,7 @@ export function CreateWizard({ existingNames, onClose }: Props) {
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      {/* 内容可能比窗口高：头尾固定，中间部分滚动。 */}
+      {/* The content may be taller than the window: header and footer stay put, the middle scrolls. */}
       <DialogContent className="max-h-[calc(100vh-2rem)] grid-rows-[auto_auto_minmax(0,1fr)_auto] sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{m.wizard.title}</DialogTitle>
@@ -252,7 +256,7 @@ export function CreateWizard({ existingNames, onClose }: Props) {
           ))}
         </ol>
 
-        {/* 同样把滚动放在外层，内层网格按内容自然撑开。 */}
+        {/* Here too the outer element scrolls, and the grid inside takes the height of its content. */}
         <div className="-mr-2 min-h-80 overflow-y-auto pr-2">
           <div className="grid content-start gap-4">
           {step === 0 && (
@@ -305,7 +309,8 @@ export function CreateWizard({ existingNames, onClose }: Props) {
                       </button>
                     ))}
                   </div>
-                  {/* 滚动放在外层：如果直接给列表限高，模板一多，每一行都会被压扁到看不清。 */}
+                  {/* The outer element scrolls: with a height limit on the list itself, many templates would
+                      squash every row until it cannot be read. */}
                   <div className="h-48 overflow-y-auto rounded-md border p-1">
                     <div role="listbox" aria-label={m.wizard.templatesLabel} className="grid gap-0.5">
                       {templates.map((item) => (
@@ -510,7 +515,7 @@ interface ChoiceProps {
   choices: { value: string; label: string }[]
 }
 
-// 带"模板默认"选项的下拉框；空字符串表示沿用模板默认。
+// A select with a "template default" option; an empty string means as the template says.
 function Choice({ id, value, onChange, choices }: ChoiceProps) {
   const m = useMessages()
   return (
@@ -552,7 +557,8 @@ function placeholder(m: Messages, value: number | undefined): string {
   return value ? m.wizard.defaultWithValue(value) : m.common.templateDefault
 }
 
-// 留空表示沿用模板默认；填了就必须是合法的正数，否则返回 problem。
+// Empty means as the template says; anything else has to be a valid positive number, or
+// problem is returned.
 function numberProblem(text: string, problem: string, integer: boolean): string | null {
   if (text.trim() === '') {
     return null
@@ -564,7 +570,7 @@ function numberProblem(text: string, problem: string, integer: boolean): string 
   return null
 }
 
-// 解析"名称=值"形式的模板参数。
+// Parses template params written as "name=value".
 function parseParams(m: Messages, text: string): { values: Record<string, string>; problem: string | null } {
   const values: Record<string, string> = {}
   for (const line of splitLines(text)) {

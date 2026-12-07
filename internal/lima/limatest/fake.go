@@ -1,4 +1,5 @@
-// Package limatest 提供一个假的 limactl，供测试在不接触真实虚拟机的情况下验证命令调用。
+// Package limatest provides a fake limactl, so that tests can check the commands that are run
+// without touching real VMs.
 package limatest
 
 import (
@@ -9,17 +10,19 @@ import (
 	"testing"
 )
 
-// 假 limactl 的行为由它所在目录里的文件控制：
+// The fake limactl is controlled by the files in its own directory:
 //
-//	list.json      `list` 的标准输出
-//	events.ndjson  `watch` 的标准输出
-//	watch-block    存在时，`watch` 输出完事件后不退出
-//	stdout         其余命令的标准输出
-//	（`shell <实例>` 不带命令时是一个交互式的回显程序，用来测试内嵌终端）
-//	fail           存在时，除 --version / list / watch 之外的命令以状态码 1 退出，文件内容写到标准错误
-//	fail-<子命令>  同上，但只影响这一个子命令（例如 fail-create）
-//	calls.log      每次调用追加一行参数
-//	stdin.log      最近一次调用从标准输入读到的内容
+//	list.json         standard output of `list`
+//	events.ndjson     standard output of `watch`
+//	watch-block       when present, `watch` does not exit after printing the events
+//	stdout            standard output of every other command
+//	                  (`shell <instance>` without a command is an interactive echo program,
+//	                  for testing the embedded terminal)
+//	fail              when present, commands other than --version / list / watch exit with
+//	                  status 1 and the content of the file goes to standard error
+//	fail-<subcommand> the same, for that one subcommand only (for example fail-create)
+//	calls.log         gets one line of arguments per call
+//	stdin.log         what the latest call read from standard input
 const script = `#!/bin/sh
 dir=$(dirname "$0")
 echo "$*" >> "$dir/calls.log"
@@ -66,14 +69,15 @@ esac
 exit 0
 `
 
-// Fake 是安装在临时目录里的假 limactl。
+// Fake is a fake limactl installed in a temporary directory.
 type Fake struct {
 	t   testing.TB
 	dir string
 }
 
-// New 在临时目录里生成假 limactl，测试结束后自动清理。
-// 假 limactl 是 shell 脚本，Windows 上执行不了，用到它的测试在那里跳过。
+// New creates the fake limactl in a temporary directory that is removed when the test ends.
+// The fake limactl is a shell script, which Windows cannot run; tests that need it are skipped
+// there.
 func New(t testing.TB) *Fake {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -86,25 +90,28 @@ func New(t testing.TB) *Fake {
 	return &Fake{t: t, dir: dir}
 }
 
-// Binary 返回假 limactl 的路径。
+// Binary returns the path of the fake limactl.
 func (f *Fake) Binary() string { return filepath.Join(f.dir, "limactl") }
 
-// SetList 设置 `list` 的输出。
+// SetList sets the output of `list`.
 func (f *Fake) SetList(content string) { f.write("list.json", content) }
 
-// SetEvents 设置 `watch` 的输出。
+// SetEvents sets the output of `watch`.
 func (f *Fake) SetEvents(content string) { f.write("events.ndjson", content) }
 
-// BlockWatch 让 `watch` 输出完事件后保持运行，模拟真实的常驻进程。
+// BlockWatch keeps `watch` running after it has printed the events, like the real long-running
+// process.
 func (f *Fake) BlockWatch() { f.write("watch-block", "") }
 
-// Fail 让 --version / list / watch 之外的命令失败，并把 stderr 写到标准错误。
+// Fail makes commands other than --version / list / watch fail and writes stderr to standard
+// error.
 func (f *Fake) Fail(stderr string) { f.write("fail", stderr) }
 
-// FailOn 只让指定的子命令（例如 "create"）失败，并把 stderr 写到标准错误。
+// FailOn makes only the given subcommand (for example "create") fail and writes stderr to
+// standard error.
 func (f *Fake) FailOn(subcommand, stderr string) { f.write("fail-"+subcommand, stderr) }
 
-// ClearFailure 撤销 FailOn 对某个子命令的设置。
+// ClearFailure undoes what FailOn set for a subcommand.
 func (f *Fake) ClearFailure(subcommand string) {
 	f.t.Helper()
 	if err := os.Remove(filepath.Join(f.dir, "fail-"+subcommand)); err != nil && !os.IsNotExist(err) {
@@ -112,10 +119,10 @@ func (f *Fake) ClearFailure(subcommand string) {
 	}
 }
 
-// SetStdout 设置 --version / list / watch 之外的命令的标准输出。
+// SetStdout sets the standard output of commands other than --version / list / watch.
 func (f *Fake) SetStdout(content string) { f.write("stdout", content) }
 
-// Stdin 返回最近一次调用从标准输入读到的内容。
+// Stdin returns what the latest call read from standard input.
 func (f *Fake) Stdin() string {
 	f.t.Helper()
 	data, err := os.ReadFile(filepath.Join(f.dir, "stdin.log"))
@@ -125,7 +132,7 @@ func (f *Fake) Stdin() string {
 	return string(data)
 }
 
-// Calls 返回到目前为止每次调用的参数，一次调用一个元素。
+// Calls returns the arguments of every call so far, one element per call.
 func (f *Fake) Calls() []string {
 	f.t.Helper()
 	data, err := os.ReadFile(filepath.Join(f.dir, "calls.log"))

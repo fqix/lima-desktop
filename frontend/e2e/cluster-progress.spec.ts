@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test'
 import { confirmByTyping, limactlCalls, openPage } from './support'
 
-// 假 limactl 让名字里带 e2e-fail 的实例启动失败（见 fake/limactl 的 start）。
+// The fake limactl makes instances with e2e-fail in their name fail to start (see start in
+// fake/limactl).
 const CLUSTER = 'e2e-fail'
 const CONTROL_PLANE = `${CLUSTER}-cp`
 
@@ -23,7 +24,8 @@ test('创建失败后，步骤清单标出停在哪一步，并能直接去看�
   await expect(card.getByText('上一次操作失败')).toBeVisible({ timeout: 30_000 })
   await expect(card).toContainText('创建未完成')
 
-  // 清单还在：前面的步骤完成了，控制面那一步失败，后面的没有执行。
+  // The checklist stays: the steps before are done, the control plane step failed, and the ones
+  // after it did not run.
   const items = card.getByRole('list', { name: '操作进度' }).getByRole('listitem')
   await expect(items).toHaveCount(5)
   await expect(items.nth(0)).toHaveAttribute('data-state', 'done')
@@ -32,16 +34,16 @@ test('创建失败后，步骤清单标出停在哪一步，并能直接去看�
   await expect(items.nth(2)).toHaveAttribute('data-state', 'pending')
   await expect(items.nth(3)).toHaveAttribute('data-state', 'pending')
   await expect(items.nth(4)).toHaveAttribute('data-state', 'pending')
-  // 操作已经结束，不再计时，也没有进度条。
+  // The operation has ended: no more timer, and no progress bar.
   await expect(card).not.toContainText('已用时')
   await expect(card.getByRole('progressbar')).toHaveCount(0)
 
-  // 从出错的那一步直接跳到这台虚拟机的日志。
+  // Jump from the failed step straight to the logs of that VM.
   await items.nth(1).getByRole('button', { name: '查看日志' }).click()
   await expect(page.getByRole('tab', { name: '日志' })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByText('the guest did not come up').first()).toBeVisible()
 
-  // 收尾：删掉这个集群，不影响其他用例。
+  // Clean up: delete this cluster so that other tests are not affected.
   await page.getByRole('button', { name: 'Kubernetes', exact: true }).click()
   await card.getByRole('button', { name: `集群 ${CLUSTER} 的更多操作` }).click()
   await page.getByRole('menuitem', { name: '删除集群…' }).click()
@@ -89,7 +91,7 @@ test('向导里什么都不改，就能建出一个带默认存储的单节点�
 })
 
 test('创建中断后可以继续：补上没做完的步骤，集群变成可用', async ({ page }) => {
-  // 假 limactl 让 e2e-flaky-cp 第一次启动失败，第二次成功。
+  // The fake limactl makes e2e-flaky-cp fail its first start and succeed the second time.
   const name = 'e2e-flaky'
   const nodes = [`${name}-cp`, `${name}-worker-1`]
 
@@ -120,23 +122,25 @@ test('创建中断后可以继续：补上没做完的步骤，集群变成可�
     '向控制面申请加入令牌',
     `创建并加入 1 个工作节点：${nodes[1]}`,
   ])
-  // 进行期间不能再点一次。
+  // It cannot be clicked again while it is running.
   await expect(card.getByRole('button', { name: '继续创建' })).toHaveCount(0)
 
-  // 走完以后集群是完整的：两个节点都在运行，标记、错误和按钮都没有了。
+  // Once it is through, the cluster is complete: both nodes are running, and the mark, the error
+  // and the button are gone.
   await expect(card).toContainText('2/2 个节点运行中', { timeout: 30_000 })
   await expect(card).not.toContainText('创建未完成')
   await expect(card.getByText('上一次操作失败')).toHaveCount(0)
   await expect(steps).toHaveCount(0)
   await expect(card.getByRole('button', { name: '继续创建' })).toHaveCount(0)
 
-  // 工作节点是这次才建的；控制面没有重建，只是再启动了一次。
+  // The worker was only created this time; the control plane was not recreated, just started
+  // once more.
   const calls = limactlCalls()
   expect(calls.filter((call) => call.startsWith(`create --name=${nodes[0]} `))).toHaveLength(1)
   expect(calls.filter((call) => call.startsWith(`create --name=${nodes[1]} `))).toHaveLength(1)
   expect(calls.filter((call) => call === `start --timeout=30m0s ${nodes[0]}`)).toHaveLength(2)
 
-  // 收尾。
+  // Clean up.
   await card.getByRole('button', { name: `集群 ${name} 的更多操作` }).click()
   await page.getByRole('menuitem', { name: '删除集群…' }).click()
   await confirmByTyping(page, name, '删除集群')

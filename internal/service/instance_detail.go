@@ -7,10 +7,10 @@ import (
 	"github.com/fqix/lima-desktop/internal/lima"
 )
 
-// 单次读取日志的上限；首次打开时也只取末尾这么多。
+// Upper bound of one log read; the first read takes only this much from the end too.
 const logChunkBytes = 256 * 1024
 
-// Detail 返回实例的详细信息，供详情页展示。
+// Detail returns the details of an instance for the detail page.
 func (s *InstanceService) Detail(ctx context.Context, name string) (lima.InstanceDetail, error) {
 	ctx, cancel, err := s.withClient(ctx, listTimeout)
 	if err != nil {
@@ -25,7 +25,7 @@ func (s *InstanceService) Detail(ctx context.Context, name string) (lima.Instanc
 	return detail, nil
 }
 
-// Config 返回实例的 lima.yaml 内容。
+// Config returns the content of the lima.yaml of an instance.
 func (s *InstanceService) Config(ctx context.Context, name string) (string, error) {
 	dir, err := s.instanceDir(ctx, name)
 	if err != nil {
@@ -34,7 +34,7 @@ func (s *InstanceService) Config(ctx context.Context, name string) (string, erro
 	return lima.ReadConfig(dir)
 }
 
-// Logs 列出实例的日志文件。
+// Logs lists the log files of an instance.
 func (s *InstanceService) Logs(ctx context.Context, name string) ([]lima.LogFile, error) {
 	dir, err := s.instanceDir(ctx, name)
 	if err != nil {
@@ -43,7 +43,8 @@ func (s *InstanceService) Logs(ctx context.Context, name string) ([]lima.LogFile
 	return lima.ListLogs(dir)
 }
 
-// ReadLog 读取实例日志的一段。offset 传负数表示从末尾开始，之后传上一次返回的 Offset 即可持续追踪。
+// ReadLog reads a piece of an instance log. A negative offset starts from the end; passing the
+// Offset of the previous call after that follows the log.
 func (s *InstanceService) ReadLog(ctx context.Context, name, file string, offset int64) (lima.LogChunk, error) {
 	dir, err := s.instanceDir(ctx, name)
 	if err != nil {
@@ -52,8 +53,9 @@ func (s *InstanceService) ReadLog(ctx context.Context, name, file string, offset
 	return lima.ReadLog(dir, file, offset, logChunkBytes)
 }
 
-// instanceDir 返回实例目录。日志面板每秒都会来问一次，所以优先用实例列表里已经拿到的结果，
-// 只有不知道时才去问 limactl。
+// instanceDir returns the directory of an instance. The log panel asks once a second, so the
+// answer already known from the instance list is preferred, and limactl is only asked when it
+// is not known.
 func (s *InstanceService) instanceDir(ctx context.Context, name string) (string, error) {
 	if err := s.ready(); err != nil {
 		return "", err
@@ -91,7 +93,8 @@ func (s *InstanceService) rememberDir(name, dir string) {
 	s.dirs[name] = dir
 }
 
-// rememberDirs 用最新的实例列表整体替换目录缓存，已经删除的实例随之清掉。
+// rememberDirs replaces the whole directory cache with the latest instance list, which drops
+// the instances that were deleted.
 func (s *InstanceService) rememberDirs(instances []lima.Instance) {
 	dirs := make(map[string]string, len(instances))
 	for _, inst := range instances {

@@ -8,7 +8,7 @@ import { errorMessage, formatBytes } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 const POLL_MS = 1000
-// 界面上最多保留的行数，再多就丢掉最早的。
+// The most lines kept in the UI; beyond that the oldest are dropped.
 const MAX_LINES = 5000
 
 interface Line {
@@ -18,8 +18,8 @@ interface Line {
   text: string
 }
 
-// 宿主代理的日志是一行一个 JSON：{"level":"info","msg":"…","time":"…"}。
-// 能解析就拆成时间、级别、内容三段，否则整行原样显示。
+// The host agent log has one JSON object per line: {"level":"info","msg":"…","time":"…"}.
+// A line that parses is split into time, level and message; any other line is shown whole.
 function parseLine(raw: string, key: number): Line {
   if (raw.startsWith('{')) {
     try {
@@ -34,16 +34,16 @@ function parseLine(raw: string, key: number): Line {
         return { key, time, level, text: extra ? `${entry.msg}  ${extra}` : entry.msg }
       }
     } catch {
-      // 不是合法的 JSON，按普通文本处理。
+      // Not valid JSON: treat it as plain text.
     }
   }
   return { key, time: '', level: '', text: raw }
 }
 
-// 实例日志查看器：每秒读取新增的内容，相当于 tail -f。
+// The instance log viewer: reads what was added once a second, like tail -f.
 export function LogViewer({ instance }: { instance: string }) {
   const m = useMessages()
-  // 各日志文件的用途，显示在下拉框里。
+  // What each log file is for, shown in the select.
   const hints: Record<string, string> = m.logs.hints
   const [files, setFiles] = useState<LogFile[] | null>(null)
   const [file, setFile] = useState('')
@@ -62,7 +62,7 @@ export function LogViewer({ instance }: { instance: string }) {
         }
         const list = next ?? []
         setFiles(list)
-        // 默认看宿主代理日志，启动失败的原因基本都在这里。
+        // The host agent log is shown by default; the reason of a failed start is almost always there.
         setFile((current) => current || (list.find((item) => item.name === 'ha.stderr.log') ?? list[0])?.name || '')
       },
       (err) => alive && setError(errorMessage(err)),
@@ -79,7 +79,7 @@ export function LogViewer({ instance }: { instance: string }) {
     let alive = true
     let offset = -1
     let nextKey = 0
-    // 上一次读到的末尾可能是半行，留到下一次拼起来。
+    // The previous read may have ended in half a line, which is kept and joined with the next one.
     let partial = ''
     let timer: ReturnType<typeof setTimeout> | undefined
     setLines([])
@@ -122,7 +122,7 @@ export function LogViewer({ instance }: { instance: string }) {
     }
   }, [instance, file])
 
-  // 跟随模式下，新内容到了就滚到底。
+  // In follow mode, scroll to the bottom when new content arrives.
   useEffect(() => {
     if (follow && scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight

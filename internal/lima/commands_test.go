@@ -52,7 +52,7 @@ func TestCreateArgs(t *testing.T) {
 				"--vm-type=vz", "--arch=aarch64", "--containerd=user+system",
 				"--rosetta", "--plain",
 				"--port-forward=8080:80", "--port-forward=9090:9090,static=true",
-				// 参数按名称排序，保证命令行稳定。
+				// Params are sorted by name, so that the command line is stable.
 				"--param=mirror=http://m.example:8080", "--param=release=v1.35",
 				"template:experimental/rke2",
 			},
@@ -67,8 +67,8 @@ func TestCreateArgs(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			if runtime.GOOS == "windows" && len(tt.opts.Mounts) > 0 {
-				// Windows 上的绝对路径带盘符（C:\...），而冒号在 --mount-only 里用来分隔 :w 后缀，
-				// 所以那里没有能通过校验的自定义挂载路径。
+				// An absolute path on Windows has a drive letter (C:\...), and the colon separates the :w
+				// suffix in --mount-only, so no custom mount path passes validation there.
 				t.Skip("custom mounts take Unix-style host paths")
 			}
 			got, stdin, err := createArgs(tt.opts)
@@ -104,7 +104,7 @@ func TestCreateArgsRejectsInvalidInput(t *testing.T) {
 		"relative mount path": func(o *CreateOptions) {
 			o.MountMode, o.Mounts = MountCustom, []Mount{{Path: "src"}}
 		},
-		// 逗号会让 limactl 把一个路径拆成两个挂载。
+		// A comma would make limactl split one path into two mounts.
 		"mount path with comma": func(o *CreateOptions) {
 			o.MountMode, o.Mounts = MountCustom, []Mount{{Path: "/a,/etc"}}
 		},
@@ -142,7 +142,8 @@ func TestParseCreateDefaults(t *testing.T) {
 		t.Fatalf("parseCreateDefaults: %v", err)
 	}
 	want := CreateDefaults{
-		// 以 _ 开头的片段模板不能单独创建实例，要过滤掉。
+		// Fragment templates starting with _ cannot create an instance on their own and are filtered
+		// out.
 		Templates: []Template{
 			{Name: "default", Location: "/s/default.yaml"},
 			{Name: "experimental/rke2", Location: "/s/experimental/rke2.yaml"},
@@ -190,7 +191,7 @@ func TestClientCreatePassesYAMLOnStdin(t *testing.T) {
 	}
 }
 
-// 每个封装方法都应该生成确定的命令行。
+// Every wrapper method should generate a deterministic command line.
 func TestClientCommandLines(t *testing.T) {
 	ctx := context.Background()
 	tests := []struct {
@@ -339,7 +340,7 @@ func TestDisksAndNetworks(t *testing.T) {
 
 	t.Run("disks", func(t *testing.T) {
 		fake := limatest.New(t)
-		// 字段名取自 Lima v2.3.0 的 pkg/store/disk.go。
+		// The field names come from pkg/store/disk.go of Lima v2.3.0.
 		fake.SetStdout(`{"name":"data","size":10737418240,"format":"qcow2","dir":"/h/.lima/_disks/data","instance":"dev","instanceDir":"/h/.lima/dev","mountPoint":"/mnt/lima-data"}` + "\n")
 		got, err := NewClientWithBinary(fake.Binary()).Disks(ctx)
 		want := []Disk{{Name: "data", Size: 10737418240, Format: "qcow2", Dir: "/h/.lima/_disks/data", Instance: "dev", MountPoint: "/mnt/lima-data"}}
@@ -361,7 +362,7 @@ func TestDisksAndNetworks(t *testing.T) {
 
 	t.Run("networks", func(t *testing.T) {
 		fake := limatest.New(t)
-		// 取自 limactl 2.3.0 `network list --json` 的真实输出。
+		// Taken from real `network list --json` output of limactl 2.3.0.
 		fake.SetStdout(`{"name":"bridged","mode":"bridged","interface":"en0"}
 {"name":"shared","mode":"shared","gateway":"192.168.105.1","dhcpEnd":"192.168.105.254","netmask":"255.255.255.0"}
 `)
@@ -388,7 +389,8 @@ func TestSnapshotTags(t *testing.T) {
 	}
 }
 
-// 自定义 YAML 要先写到临时文件再交给 validate，并且用完就删。
+// Custom YAML is written to a temporary file before it is handed to validate, and the file is
+// deleted afterwards.
 func TestValidateYAMLUsesTemporaryFile(t *testing.T) {
 	fake := limatest.New(t)
 	c := NewClientWithBinary(fake.Binary())
@@ -418,7 +420,8 @@ func TestValidateReportsFailure(t *testing.T) {
 	}
 }
 
-// prune、copy 这类命令把结果写在日志（标准错误）里，要一并返回给界面。
+// Commands such as prune and copy write their result to the log (standard error), which has to
+// be returned to the UI as well.
 func TestRunCombinedReturnsStderrOnSuccess(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake limactl is a shell script")

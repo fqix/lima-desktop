@@ -11,7 +11,8 @@ import (
 	"github.com/fqix/lima-desktop/internal/lima/limatest"
 )
 
-// 结构取自 limactl 2.3.0 `list --format json <实例>` 的真实输出，删减了无关字段。
+// The structure comes from real `list --format json <instance>` output of limactl 2.3.0, with
+// unrelated fields removed.
 const detailOutput = `{"name":"mgmt","hostname":"lima-mgmt","status":"Running","dir":"/h/.lima/mgmt","vmType":"vz","arch":"aarch64","cpus":4,"memory":4294967296,"disk":42949672960,
 "message":"\nTo run kubectl on the host:\n  export KUBECONFIG=...\n","sshLocalPort":63119,"sshAddress":"127.0.0.1","hostAgentPID":43819,"driverPID":43820,"limaVersion":"2.3.0",
 "param":{"token":"secret"},
@@ -42,7 +43,7 @@ func TestParseDetail(t *testing.T) {
 	}
 
 	wantMounts := []DetailMount{
-		// 没写挂载点时与宿主机路径相同。
+		// Without a mount point it is the same as the host path.
 		{Location: "~", MountPoint: "~"},
 		{Location: "/tmp/lima", MountPoint: "/mnt/tmp", Writable: true},
 	}
@@ -68,7 +69,7 @@ func TestParseDetail(t *testing.T) {
 		t.Errorf("networks = %+v, want %+v", got.Networks, wantNetworks)
 	}
 
-	// 附加磁盘既可以是名字也可以是对象。
+	// An additional disk is either a name or an object.
 	if !reflect.DeepEqual(got.AdditionalDisks, []string{"data", "scratch"}) {
 		t.Errorf("additional disks = %q", got.AdditionalDisks)
 	}
@@ -79,7 +80,7 @@ func TestParseDetailMinimal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseDetail: %v", err)
 	}
-	// 前端按数组处理这些字段，不能是 null。
+	// The frontend treats these fields as arrays; they must not be null.
 	if got.Mounts == nil || got.PortForwards == nil || got.Networks == nil || got.AdditionalDisks == nil {
 		t.Errorf("nil slices in %+v", got)
 	}
@@ -126,7 +127,7 @@ func TestListLogs(t *testing.T) {
 	dir := t.TempDir()
 	for name, content := range map[string]string{
 		"ha.stderr.log": "12345", "serialv.log": "", "ha.stdout.log": "x",
-		// 下面这些不是日志，不应该列出来。
+		// These are not logs and should not be listed.
 		"lima.yaml": "a", "disk": "b", "ha.sock": "", "notes.log.bak": "c",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
@@ -182,7 +183,7 @@ func TestReadLogFollowsAppendedContent(t *testing.T) {
 		t.Errorf("first read = %+v", first)
 	}
 
-	// 没有新内容时返回空数据，位置不变。
+	// With nothing new, the data is empty and the position stays where it is.
 	idle, err := ReadLog(dir, "ha.stderr.log", first.Offset, 1024)
 	if err != nil || idle.Data != "" || idle.Offset != first.Offset {
 		t.Errorf("idle read = %+v, %v", idle, err)
@@ -194,7 +195,8 @@ func TestReadLogFollowsAppendedContent(t *testing.T) {
 		t.Errorf("follow read = %+v, %v", next, err)
 	}
 
-	// 实例重启后日志被重建，文件比上次读到的位置短：从头读，并告诉调用方清屏。
+	// The log is recreated when the instance restarts, and the file is shorter than the position
+	// of the last read: read from the start and tell the caller to clear the screen.
 	write("fresh\n", os.O_TRUNC)
 	reset, err := ReadLog(dir, "ha.stderr.log", next.Offset, 1024)
 	if err != nil || !reset.Reset || reset.Data != "fresh\n" || reset.Offset != 6 {
@@ -208,7 +210,8 @@ func TestReadLogTailSkipsPartialLine(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "serial.log"), []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// 只取末尾 16 字节，会从 "first…" 之后的某处切开，被切断的那一行要丢掉。
+	// Taking only the last 16 bytes cuts somewhere after "first…"; the line that was cut is
+	// dropped.
 	chunk, err := ReadLog(dir, "serial.log", -1, 16)
 	if err != nil {
 		t.Fatalf("ReadLog: %v", err)
@@ -220,7 +223,7 @@ func TestReadLogTailSkipsPartialLine(t *testing.T) {
 		t.Errorf("offset = %d, want %d", chunk.Offset, len(content))
 	}
 
-	// 分块读取大文件：每次最多 maxBytes，靠 Offset 接续。
+	// A large file is read in chunks: at most maxBytes at a time, continued through Offset.
 	var all string
 	offset := int64(0)
 	for i := 0; i < 20; i++ {
@@ -239,13 +242,13 @@ func TestReadLogTailSkipsPartialLine(t *testing.T) {
 	}
 }
 
-// 文件名直接来自界面，必须挡住路径穿越。
-// 一次读取的末尾落在多字节字符中间时，不完整的字节留到下一次，界面上不会出现乱码。
+// When a read ends in the middle of a multi-byte character, the incomplete bytes are left for
+// the next read, so that no garbled text shows up in the UI.
 func TestReadLogKeepsMultibyteCharactersWhole(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "serial.log")
 	full := "启动完成\n"
-	// 先只写到"成"字的前两个字节。
+	// Write only up to the first two bytes of the fourth character at first.
 	cut := len("启动完") + 2
 	if err := os.WriteFile(path, []byte(full[:cut]), 0o644); err != nil {
 		t.Fatal(err)
@@ -269,7 +272,8 @@ func TestReadLogKeepsMultibyteCharactersWhole(t *testing.T) {
 		t.Errorf("second chunk = %q, offset %d", second.Data, second.Offset)
 	}
 
-	// 本身不合法的字节不算"没写完"，照常读过去。
+	// Bytes that are invalid in themselves do not count as "not fully written" and are read
+	// through as usual.
 	if err := os.WriteFile(path, []byte("ok\xff\xfe"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -282,6 +286,7 @@ func TestReadLogKeepsMultibyteCharactersWhole(t *testing.T) {
 	}
 }
 
+// File names come straight from the UI, so path traversal has to be blocked.
 func TestReadLogRejectsUnsafeNames(t *testing.T) {
 	dir := t.TempDir()
 	secret := filepath.Join(filepath.Dir(dir), "secret.log")
@@ -303,7 +308,7 @@ func TestReadLogRejectsUnsafeNames(t *testing.T) {
 	}
 }
 
-// 摘自 Lima 2.3.0 templates/README.md，保留了各种写法。
+// Excerpt from templates/README.md of Lima 2.3.0 that keeps every form of entry.
 const templateReadme = "## Quick usage\n\n" +
 	"- [`not-a-template`](./x.yaml): this section is not the list\n\n" +
 	"## Template list\n\n### Default\n\n" +
@@ -355,7 +360,8 @@ func TestDescribeTemplatesReadsReadmeNextToTemplates(t *testing.T) {
 		{Name: "default", Location: filepath.Join(root, "default.yaml")},
 		{Name: "experimental/gentoo", Location: filepath.Join(root, "experimental", "gentoo.yaml")},
 		{Name: "mystery", Location: filepath.Join(root, "mystery.yaml")},
-		// 位置和名称对不上时猜不出根目录，直接跳过。
+		// When the location does not match the name, the root directory cannot be worked out and the
+		// template is skipped.
 		{Name: "odd", Location: "/somewhere/else.yaml"},
 	}
 	describeTemplates(templates)
@@ -370,7 +376,7 @@ func TestDescribeTemplatesReadsReadmeNextToTemplates(t *testing.T) {
 		t.Errorf("unknown template should stay undescribed: %+v", templates[2])
 	}
 
-	// 没有 README 时什么都不做，也不报错。
+	// Without a README nothing happens, and no error is reported either.
 	bare := []Template{{Name: "default", Location: filepath.Join(t.TempDir(), "default.yaml")}}
 	describeTemplates(bare)
 	if bare[0].Description != "" {

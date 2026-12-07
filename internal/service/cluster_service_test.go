@@ -19,7 +19,8 @@ import (
 
 const joinOutput = "kubeadm join 192.168.104.3:6443 --token abcdef.0123456789abcdef --discovery-token-ca-cert-hash sha256:feed\n"
 
-// lifecycleCalls 返回假 limactl 收到的调用，去掉查询类的（list、读取模板）。
+// lifecycleCalls returns the calls the fake limactl received, without the queries (list,
+// reading the template).
 func lifecycleCalls(fake *limatest.Fake) []string {
 	var calls []string
 	for _, call := range fake.Calls() {
@@ -31,21 +32,24 @@ func lifecycleCalls(fake *limatest.Fake) []string {
 	return calls
 }
 
-// newTestClusters 返回接到假 limactl 上的集群服务，数据写在临时目录里。
+// newTestClusters returns a cluster service connected to the fake limactl, with its data in a
+// temporary directory.
 func newTestClusters(t *testing.T) (*ClusterService, *InstanceService, *limatest.Fake, *recorder) {
 	t.Helper()
 	inst, fake, rec := newTestService(t)
 	c := NewClusterService(inst)
 	c.portFree = func(int) bool { return true }
-	// 假 limactl 的 list 是固定的，测试为了让 start 前的存在性检查通过，会事先把要创建的实例放进去；
-	// 所以默认关掉"节点名不能已被占用"的检查，专门的测试再用 c.takenInstance 打开。
+	// The list of the fake limactl is fixed, and tests put the instances to be created into it in
+	// advance so that the existence check before start passes. The "node names must not be taken"
+	// check is therefore off by default; the tests that are about it turn it on with
+	// c.takenInstance.
 	c.taken = func(context.Context, []string) (string, error) { return "", nil }
 	c.init(context.Background(), t.TempDir())
 	t.Cleanup(func() { _ = c.ServiceShutdown() })
 	return c, inst, fake, rec
 }
 
-// waitIdle 等集群的后台操作结束。
+// waitIdle waits for the background operation of a cluster to end.
 func waitIdle(t *testing.T, c *ClusterService, name string) Cluster {
 	t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
@@ -73,7 +77,8 @@ func listJSON(names ...string) string {
 
 func TestCreateClusterRunsKubeadmFlow(t *testing.T) {
 	c, _, fake, rec := newTestClusters(t)
-	// 假 limactl 的 list 一开始就包含这些实例，这样 start 前的存在性检查能通过。
+	// The list of the fake limactl contains these instances from the start, so that the existence
+	// check before start passes.
 	fake.SetList(listJSON("dev-cp", "dev-worker-1", "dev-worker-2"))
 	fake.SetStdout(joinOutput)
 
@@ -100,7 +105,8 @@ func TestCreateClusterRunsKubeadmFlow(t *testing.T) {
 	}
 
 	lifecycle := lifecycleCalls(fake)
-	// 顺序要求：控制面建好并启动 -> 取加入令牌 -> 工作节点（彼此并行，顺序不定）。
+	// Required order: control plane created and started -> join token fetched -> workers (in
+	// parallel with each other, in any order).
 	wantPrefix := []string{
 		`create --name=dev-cp --cpus=2 --memory=4 --disk=40 --network=lima:user-v2 --set=.portForwards += [{"guestPort": 6443, "hostPort": 16443}] --param=release=v1.35 template:k8s`,
 		"start --timeout=30m0s dev-cp",
@@ -125,7 +131,7 @@ func TestCreateClusterRunsKubeadmFlow(t *testing.T) {
 		t.Error("no clusters:changed event was emitted")
 	}
 
-	// 写进文件的只有持久字段，重新读入后能还原。
+	// Only the persistent fields are written to the file, and reading it back restores them.
 	reloaded := NewClusterService(c.inst)
 	reloaded.init(context.Background(), filepath.Dir(c.path))
 	defer reloaded.ServiceShutdown()
@@ -135,7 +141,8 @@ func TestCreateClusterRunsKubeadmFlow(t *testing.T) {
 	}
 }
 
-// 控制面创建失败时要把原因记下来，并保留"创建未完成"的标记，方便用户清理。
+// When creating the control plane fails the reason has to be recorded, and the "creation
+// incomplete" mark kept, so that the user can clean up.
 func TestCreateClusterFailureIsRecorded(t *testing.T) {
 	c, _, fake, _ := newTestClusters(t)
 	fake.FailOn("create", "FATA[0000] failed to download the image\n")
@@ -181,7 +188,7 @@ func TestCreateClusterValidation(t *testing.T) {
 func TestAPIPortAllocation(t *testing.T) {
 	c, _, fake, _ := newTestClusters(t)
 	fake.SetList(listJSON("a-cp", "b-cp"))
-	// 16443 被别的程序占着，16444 空闲。
+	// 16443 is taken by another program, 16444 is free.
 	c.portFree = func(port int) bool { return port != apiPortBase }
 
 	if got := c.SuggestAPIPort(); got != apiPortBase+1 {
@@ -195,7 +202,7 @@ func TestAPIPortAllocation(t *testing.T) {
 		t.Errorf("first cluster port = %d", first.APIPort)
 	}
 
-	// 第二个集群自动避开第一个集群的端口。
+	// The second cluster avoids the port of the first one automatically.
 	if err := c.Create(ClusterOptions{Name: "b"}); err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +210,8 @@ func TestAPIPortAllocation(t *testing.T) {
 		t.Errorf("second cluster port = %d", second.APIPort)
 	}
 
-	// 手动指定时，与已有集群冲突或被占用都要拒绝。
+	// A port given by hand is refused both when it collides with an existing cluster and when it
+	// is in use.
 	if err := c.Create(ClusterOptions{Name: "c", APIPort: apiPortBase + 1}); err == nil || !strings.Contains(err.Error(), `cluster "a"`) {
 		t.Errorf("port clash with another cluster: %v", err)
 	}
@@ -215,13 +223,15 @@ func TestAPIPortAllocation(t *testing.T) {
 	}
 }
 
-// 集群会整个删掉自己名下的实例，所以不能把一个已有的、不是它创建的实例登记成节点。
+// A cluster deletes the instances under its names outright, so an existing instance that it
+// did not create must not be registered as a node.
 func TestClusterNeverAdoptsExistingInstances(t *testing.T) {
 	c, _, fake, _ := newTestClusters(t)
 	c.taken = c.takenInstance
 	fake.SetStdout(joinOutput)
 
-	// 新建：控制面或任何一个工作节点的名字被占用都要拒绝，并且不留下集群记录。
+	// Creating: a taken name, of the control plane or of any worker, is refused, and no cluster
+	// record is left behind.
 	for _, occupied := range []string{"dev-cp", "dev-worker-2"} {
 		fake.SetList(listJSON(occupied))
 		err := c.Create(ClusterOptions{Name: "dev", Workers: 2})
@@ -233,7 +243,8 @@ func TestClusterNeverAdoptsExistingInstances(t *testing.T) {
 		t.Fatalf("a cluster was recorded: %+v", c.List())
 	}
 
-	// 增加节点：下一个序号的名字被别的实例占用时要失败，这个实例不能被登记进集群。
+	// Adding nodes: when another instance has the name with the next number it has to fail, and
+	// that instance must not be registered in the cluster.
 	seedCluster(t, c, Cluster{Name: "dev", ControlPlane: "dev-cp", Workers: []string{"dev-worker-1"}, APIPort: 16443})
 	fake.SetList(listJSON("dev-cp", "dev-worker-1", "dev-worker-2"))
 	if err := c.AddWorkers("dev", 1); err != nil {
@@ -253,7 +264,8 @@ func TestClusterNeverAdoptsExistingInstances(t *testing.T) {
 	}
 }
 
-// 集群按名字记录节点，所以集群的节点不能在实例页被重命名；不属于集群的实例不受影响。
+// A cluster records its nodes by name, so the nodes of a cluster cannot be renamed on the
+// instances page; instances outside a cluster are not affected.
 func TestRenameRejectsClusterNodes(t *testing.T) {
 	c, inst, fake, _ := newTestClusters(t)
 	seedCluster(t, c, Cluster{Name: "dev", ControlPlane: "dev-cp", Workers: []string{"dev-worker-1"}, APIPort: 16443})
@@ -276,8 +288,9 @@ func TestRenameRejectsClusterNodes(t *testing.T) {
 		t.Errorf("calls = %q", calls)
 	}
 
-	// 集群节点的名字也不能被别的实例占用：dev-worker-2 登记在集群里，但它的虚拟机已经不在了。
-	// 如果让别的实例用上这个名字，集群就会把它当成自己的节点，删除集群时一并删掉。
+	// Another instance cannot take the name of a cluster node either: dev-worker-2 is registered
+	// in the cluster but its VM is gone. If another instance got that name, the cluster would take
+	// it for its own node and delete it together with the cluster.
 	c.update("dev", func(cl *Cluster) { cl.Workers = append(cl.Workers, "dev-worker-2") })
 	before := len(lifecycleCalls(fake))
 	taking := map[string]error{
@@ -294,7 +307,8 @@ func TestRenameRejectsClusterNodes(t *testing.T) {
 		t.Errorf("limactl was invoked: %q", calls[before:])
 	}
 
-	// 只移除集群记录之后，原来的节点就是普通实例了，名字也不再保留。
+	// Once only the cluster record is removed, the former nodes are ordinary instances and their
+	// names are no longer reserved.
 	if err := c.Forget("dev"); err != nil {
 		t.Fatal(err)
 	}
@@ -306,8 +320,9 @@ func TestRenameRejectsClusterNodes(t *testing.T) {
 	}
 }
 
-// 步骤的文案在前端的文案表里（k8s.step）。这里保证后端的每个步骤代号在中英文两份表里都有对应的分支，
-// 否则界面上会直接显示代号。
+// The text of the steps is in the message tables of the frontend (k8s.step). This makes sure
+// every step ID of the backend has a branch in both the Chinese and the English table;
+// otherwise the UI would show the bare ID.
 func TestStepCodesHaveMessages(t *testing.T) {
 	source, err := os.ReadFile("cluster_service.go")
 	if err != nil {
@@ -337,7 +352,8 @@ func TestNextWorkerNames(t *testing.T) {
 		want     []string
 	}{
 		{nil, 2, []string{"dev-worker-1", "dev-worker-2"}},
-		// 序号接在最大的后面，不回填中间被删掉的空位，避免和刚删除的节点重名。
+		// Numbers continue after the highest one and do not fill gaps left by deleted nodes, so that a
+		// new node never gets the name of one that was just deleted.
 		{[]string{"dev-worker-1", "dev-worker-4"}, 2, []string{"dev-worker-5", "dev-worker-6"}},
 		{[]string{"something-else"}, 1, []string{"dev-worker-1"}},
 	}
@@ -348,7 +364,7 @@ func TestNextWorkerNames(t *testing.T) {
 	}
 }
 
-// seedCluster 直接放入一个已经建好的集群。
+// seedCluster puts a finished cluster in place directly.
 func seedCluster(t *testing.T, c *ClusterService, cluster Cluster) {
 	t.Helper()
 	c.mu.Lock()
@@ -369,7 +385,7 @@ func TestAddAndRemoveWorkers(t *testing.T) {
 	if err := c.AddWorkers("dev", 1); err != nil {
 		t.Fatalf("AddWorkers: %v", err)
 	}
-	// 上一个操作还没结束时，同一个集群不能再开始别的操作。
+	// While one operation has not ended, no other can start on the same cluster.
 	if err := c.Stop("dev"); err == nil || !strings.Contains(err.Error(), "busy") {
 		t.Errorf("Stop while scaling = %v, want busy error", err)
 	}
@@ -396,7 +412,7 @@ func TestAddAndRemoveWorkers(t *testing.T) {
 		}
 	}
 	want := []string{
-		// 节点名用的是实例列表里的主机名。
+		// The node name is the hostname from the instance list.
 		"shell dev-cp sudo kubectl --kubeconfig=/etc/kubernetes/admin.conf delete node lima-dev-worker-1 --ignore-not-found",
 		"delete --force dev-worker-1",
 	}
@@ -408,7 +424,8 @@ func TestAddAndRemoveWorkers(t *testing.T) {
 func TestDeleteClusterRemovesInstancesAndRecord(t *testing.T) {
 	c, _, fake, _ := newTestClusters(t)
 	seedCluster(t, c, Cluster{Name: "dev", ControlPlane: "dev-cp", Workers: []string{"dev-worker-1", "gone-already"}, APIPort: 16443})
-	// gone-already 不在实例列表里（已经被别的途径删掉），不应该再对它执行 delete。
+	// gone-already is not in the instance list (it was deleted some other way), so no delete
+	// should be run for it.
 	fake.SetList(listJSON("dev-cp", "dev-worker-1"))
 
 	if err := c.Delete("dev"); err != nil {
@@ -455,7 +472,7 @@ func TestStartAndStopOrder(t *testing.T) {
 	c, _, fake, _ := newTestClusters(t)
 	seedCluster(t, c, Cluster{Name: "dev", ControlPlane: "dev-cp", Workers: []string{"dev-worker-1"}})
 
-	// 全部在运行：停止时先工作节点、后控制面。
+	// Everything is running: a stop takes the workers first, then the control plane.
 	fake.SetList(listJSON("dev-cp", "dev-worker-1"))
 	if err := c.Stop("dev"); err != nil {
 		t.Fatal(err)
@@ -471,7 +488,7 @@ func TestStartAndStopOrder(t *testing.T) {
 		t.Errorf("stop order = %q", stops)
 	}
 
-	// 已经在运行的节点不需要再启动。
+	// Nodes that are already running do not need to be started again.
 	if err := c.Start("dev"); err != nil {
 		t.Fatal(err)
 	}
@@ -487,7 +504,7 @@ func TestKubeconfigIsRewrittenAndPrivate(t *testing.T) {
 	c, inst, _, _ := newTestClusters(t)
 	seedCluster(t, c, Cluster{Name: "dev", ControlPlane: "dev-cp", Workers: []string{}, APIPort: 26443})
 
-	// 控制面还没把 kubeconfig 拷出来时给出明确的报错。
+	// A clear error is given while the control plane has not copied the kubeconfig out yet.
 	dir := t.TempDir()
 	inst.rememberDir("dev-cp", dir)
 	if _, err := c.Kubeconfig(context.Background(), "dev"); err == nil || !strings.Contains(err.Error(), "must be running") {
@@ -514,13 +531,14 @@ func TestKubeconfigIsRewrittenAndPrivate(t *testing.T) {
 	if got.Server != "https://127.0.0.1:26443" {
 		t.Errorf("server = %q", got.Server)
 	}
-	// 里面有管理员凭据，只能当前用户读写。
+	// It holds administrator credentials, so only the current user may read and write it.
 	if info, err := os.Stat(got.Path); err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("kubeconfig mode = %v, %v", info.Mode().Perm(), err)
 	}
 }
 
-// 配置文件里即使混进了运行期状态或非法名字，也不能带进内存。
+// Even when runtime state or invalid names have found their way into the configuration file,
+// they must not be taken into memory.
 func TestLoadIgnoresRuntimeStateAndBadEntries(t *testing.T) {
 	dir := t.TempDir()
 	stored := []Cluster{
@@ -542,7 +560,7 @@ func TestLoadIgnoresRuntimeStateAndBadEntries(t *testing.T) {
 		t.Errorf("loaded clusters = %+v", got)
 	}
 
-	// 文件损坏时不崩溃，当作没有集群。
+	// A damaged file does not crash the app; it counts as no clusters.
 	if err := os.WriteFile(filepath.Join(dir, "clusters.json"), []byte("{broken"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -590,7 +608,7 @@ func TestTerminalSession(t *testing.T) {
 	}
 	rec.waitFor(t, "echoed input", func() bool { return strings.Contains(output(), "got:hello") })
 
-	// shell 自己退出后发 exit 事件，会话随之清理。
+	// When the shell exits by itself the exit event is sent and the session is cleaned up.
 	if err := s.TerminalWrite(id, "exit\n"); err != nil {
 		t.Fatalf("TerminalWrite: %v", err)
 	}
@@ -620,7 +638,7 @@ func TestTerminalCloseAndShutdown(t *testing.T) {
 		t.Error("TerminalOpen accepted an absurd size")
 	}
 
-	// 主动关闭一个；关闭不存在的会话不算错误。
+	// Close one of them explicitly; closing a session that does not exist is not an error.
 	if err := s.TerminalClose(first); err != nil {
 		t.Errorf("TerminalClose: %v", err)
 	}
@@ -629,7 +647,7 @@ func TestTerminalCloseAndShutdown(t *testing.T) {
 	}
 	rec.waitFor(t, "first session exit", func() bool { return len(rec.named(eventTerminalExit)) >= 1 })
 
-	// 应用退出时剩下的会话也要结束，不能留下孤儿进程。
+	// The remaining sessions have to end when the app quits; no orphan processes may be left.
 	if err := s.ServiceShutdown(); err != nil {
 		t.Errorf("ServiceShutdown: %v", err)
 	}
@@ -671,7 +689,8 @@ func TestDetailAndLogsThroughService(t *testing.T) {
 	if err != nil || config != "cpus: 2\n" {
 		t.Errorf("Config = %q, %v", config, err)
 	}
-	// 实例目录已经缓存，读日志和配置不应该再去调用 limactl。
+	// The instance directory is cached, so reading logs and the configuration should not call
+	// limactl again.
 	if after := len(fake.Calls()); after != before {
 		t.Errorf("limactl was invoked %d more times for cached lookups", after-before)
 	}
@@ -684,7 +703,8 @@ func TestDetailAndLogsThroughService(t *testing.T) {
 	}
 }
 
-// 假 limactl 对所有命令返回同一段输出，这里同时放进模板片段和 join 命令，两边各取所需。
+// The fake limactl returns the same output for every command, so the template excerpt and the
+// join command are both in here; each side takes what it needs.
 const templateAndJoin = `provision:
 - mode: system
   script: |
@@ -721,7 +741,7 @@ func TestCreateClusterWithSelectedComponents(t *testing.T) {
 		t.Fatalf("cluster not healthy: %+v", cluster)
 	}
 
-	// 记录下来的是补全默认版本之后的选择。
+	// What gets recorded is the choice with the default versions filled in.
 	want := lima.ClusterComponents{
 		CNI:     lima.ComponentChoice{ID: "calico", Version: "v3.33.1"},
 		CSI:     lima.ComponentChoice{ID: "local-path", Version: "v0.0.38"},
@@ -733,14 +753,15 @@ func TestCreateClusterWithSelectedComponents(t *testing.T) {
 
 	calls := lifecycleCalls(fake)
 	wantCalls := []string{
-		// 换了 CNI：控制面用改过的模板（走标准输入），而不是 template:k8s。
+		// With another CNI the control plane uses the changed template (through standard input), not
+		// template:k8s.
 		`create --name=dev-cp --network=lima:user-v2 --set=.portForwards += [{"guestPort": 6443, "hostPort": 16443}] -`,
 		"start --timeout=30m0s dev-cp",
-		// CSI 和 Ingress 各执行一次安装脚本，在工作节点加入之前。
+		// The install script runs once for CSI and once for Ingress, before the workers join.
 		"shell dev-cp sudo bash -s",
 		"shell dev-cp sudo bash -s",
 		"shell dev-cp sudo kubeadm token create --print-join-command",
-		// 工作节点不需要 CNI 的安装步骤，仍然用自带模板。
+		// Workers need no CNI install steps and still use the stock template.
 		"create --name=dev-worker-1 --network=lima:user-v2 --param=discoveryTokenCaCertHash=sha256:feed --param=token=abcdef.0123456789abcdef --param=url=https://192.168.104.3:6443 template:k8s",
 		"start --timeout=30m0s dev-worker-1",
 	}
@@ -769,7 +790,8 @@ func TestCreateClusterRejectsBadComponents(t *testing.T) {
 	}
 }
 
-// 模板里认不出 flannel 那一段时，换 CNI 的请求要在创建任何东西之前被拒绝。
+// When the flannel part of the template is not recognised, a request for another CNI has to be
+// refused before anything is created.
 func TestCreateClusterNeedsPatchableTemplateForOtherCNI(t *testing.T) {
 	c, _, fake, _ := newTestClusters(t)
 	fake.SetStdout("provision: []\n")
@@ -782,7 +804,7 @@ func TestCreateClusterNeedsPatchableTemplateForOtherCNI(t *testing.T) {
 		t.Errorf("limactl was invoked: %q", calls)
 	}
 
-	// flannel 不需要改模板，仍然可以创建。
+	// flannel needs no change to the template, so creating still works.
 	fake.SetList(listJSON("ok-cp"))
 	if err := c.Create(ClusterOptions{Name: "ok"}); err != nil {
 		t.Errorf("flannel cluster: %v", err)
@@ -800,7 +822,7 @@ func TestComponentsCatalogUsesTemplateFlannelVersion(t *testing.T) {
 	if len(catalog.CNI) == 0 || catalog.CNI[0].ID != "flannel" || catalog.CNI[0].DefaultVersion != "v0.28.9" {
 		t.Errorf("CNI catalog = %+v", catalog.CNI)
 	}
-	// CSI 和 Ingress 的第一项是"不安装"。
+	// The first option of CSI and of Ingress is "none".
 	if catalog.CSI[0].ID != "none" || catalog.Ingress[0].ID != "none" {
 		t.Errorf("optional components should start with none: %+v / %+v", catalog.CSI[0], catalog.Ingress[0])
 	}
@@ -811,13 +833,14 @@ func TestPreviewTemplates(t *testing.T) {
 	fake.SetStdout(templateAndJoin)
 	ctx := context.Background()
 
-	// flannel：两类节点都是 Lima 自带的模板。
+	// flannel: both kinds of nodes use the template that ships with Lima.
 	flannel, err := c.PreviewTemplates(ctx, lima.ClusterComponents{}, lima.ImageMirrors{})
 	if err != nil || flannel.ControlPlane != templateAndJoin || flannel.Worker != templateAndJoin {
 		t.Errorf("flannel preview differs from the stock template (err %v)", err)
 	}
 
-	// 换成 calico：控制面的模板里是 calico 的安装步骤，工作节点不变。
+	// With calico: the control plane template has the calico install steps; the workers are
+	// unchanged.
 	calico, err := c.PreviewTemplates(ctx, lima.ClusterComponents{CNI: lima.ComponentChoice{ID: "calico"}}, lima.ImageMirrors{})
 	if err != nil {
 		t.Fatal(err)
@@ -834,13 +857,15 @@ func TestPreviewTemplates(t *testing.T) {
 	}
 }
 
-// 用户编辑过的模板要原样用于创建，并且工作节点的模板在以后增加节点时沿用。
+// A template edited by the user is used for creating as it is, and the worker template is used
+// again when nodes are added later.
 func TestCreateClusterWithEditedTemplates(t *testing.T) {
 	c, _, fake, _ := newTestClusters(t)
 	fake.SetList(listJSON("dev-cp", "dev-worker-1", "dev-worker-2"))
 	fake.SetStdout(templateAndJoin)
 
-	// 编辑后的控制面模板不再引用 release 参数，所以 release 不应该再作为参数传给 limactl。
+	// The edited control plane template no longer refers to the release param, so release should
+	// not be passed to limactl as a param any more.
 	const editedControlPlane = "provision:\n- mode: system\n  script: echo edited-control-plane\n"
 	const editedWorker = "provision:\n- mode: system\n  script: echo {{.Param.url}} {{.Param.token}} {{.Param.discoveryTokenCaCertHash}}\n"
 	err := c.Create(ClusterOptions{
@@ -882,7 +907,8 @@ func TestCreateClusterWithEditedTemplates(t *testing.T) {
 	}
 }
 
-// 带完整 kubeadm 与 containerd 段落的模板片段，镜像加速要改写的位置都在里面；末尾附上 join 命令供假 limactl 复用。
+// A template excerpt with the complete kubeadm and containerd parts, which has every place the
+// image mirrors rewrite; the join command is appended for the fake limactl to reuse.
 const mirrorTemplateAndJoin = `provision:
 - mode: system
   script: |
@@ -925,7 +951,8 @@ func TestPreviewTemplatesWithImageMirrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 两类节点都要拉镜像，所以都带上加速配置；CNI 的替换只在控制面。
+	// Both kinds of nodes pull images, so both get the mirror configuration; the CNI replacement
+	// is only in the control plane.
 	for role, template := range map[string]string{"control plane": got.ControlPlane, "worker": got.Worker} {
 		for _, want := range []string{
 			"kubeadm config images pull --image-repository=registry.cn-hangzhou.aliyuncs.com/google_containers",
@@ -946,7 +973,8 @@ func TestPreviewTemplatesWithImageMirrors(t *testing.T) {
 	}
 }
 
-// 配了镜像加速后，控制面和工作节点都用改写过的模板，并且以后增加的节点也沿用。
+// With image mirrors, the control plane and the workers both use the rewritten templates, and
+// so do nodes added later.
 func TestCreateClusterWithImageMirrors(t *testing.T) {
 	c, _, fake, _ := newTestClusters(t)
 	fake.SetList(listJSON("dev-cp", "dev-worker-1", "dev-worker-2"))
@@ -975,7 +1003,7 @@ func TestCreateClusterWithImageMirrors(t *testing.T) {
 			creates = append(creates, call)
 		}
 	}
-	// 三次创建都走标准输入里的模板（以 - 结尾），而不是 template:k8s。
+	// All three creates take the template from standard input (they end in -), not template:k8s.
 	if len(creates) != 3 {
 		t.Fatalf("creates = %q", creates)
 	}
@@ -985,14 +1013,15 @@ func TestCreateClusterWithImageMirrors(t *testing.T) {
 		}
 	}
 
-	// 非法的加速设置在创建任何东西之前就被拒绝。
+	// Invalid mirror settings are refused before anything is created.
 	bad := lima.ImageMirrors{Registries: []lima.RegistryMirror{{Registry: "docker.io", Mirror: "ftp://x"}}}
 	if err := c.Create(ClusterOptions{Name: "bad", Mirrors: bad}); err == nil {
 		t.Error("Create accepted an invalid mirror URL")
 	}
 }
 
-// 默认的 flannel 配上镜像加速时，控制面用的是改写过的模板，flannel 的版本仍然可以通过参数覆盖。
+// With the default flannel plus image mirrors, the control plane uses the rewritten template
+// and the flannel version can still be overridden through the param.
 func TestCreateClusterMirrorsKeepFlannelVersionOverride(t *testing.T) {
 	c, _, fake, _ := newTestClusters(t)
 	fake.SetList(listJSON("dev-cp"))

@@ -28,7 +28,7 @@ type DialogState =
   | { kind: 'output'; title: string; description?: string; text?: string; image?: string }
   | null
 
-// 正在查看的实例详情；为 null 时显示实例列表。
+// The instance detail being viewed; null shows the instance list.
 export interface InstanceView {
   name: string
   tab: DetailTab
@@ -102,13 +102,13 @@ export function InstancesPage({ state, clusters, view, onViewChange, onOpenClust
         run(m.instances.actions.disableAutostart(name), () => InstanceService.SetAutostart(name, false), m.instances.done.autostartDisabled(name))
         break
       default:
-        // 其余操作需要先收集输入或确认。
+        // The other actions need input or a confirmation first.
         setDialog({ kind: action, instance })
     }
   }, [onViewChange, m])
 
   const unavailable = info !== null && !info.available
-  // 正在创建或克隆、还没出现在列表里的名字。
+  // Names that are being created or cloned and are not in the list yet.
   const known = new Set((instances ?? []).map((instance) => instance.name))
   const pending = Object.entries(operations).filter(([name]) => !known.has(name))
   const empty = instances !== null && instances.length === 0 && pending.length === 0

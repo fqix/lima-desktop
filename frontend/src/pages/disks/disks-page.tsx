@@ -40,7 +40,7 @@ type DialogState =
 
 const loadDisks = () => InstanceService.Disks().then((disks) => disks ?? [])
 
-// 对应 `limactl disk`：独立于实例的附加磁盘。
+// For `limactl disk`: additional disks that exist independently of instances.
 export function DisksPage({ available }: { available: boolean }) {
   const m = useMessages()
   const d = m.disks

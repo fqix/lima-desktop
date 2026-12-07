@@ -18,7 +18,7 @@ import { TerminalView } from './terminal-view'
 export type DetailTab = 'overview' | 'logs' | 'terminal' | 'config'
 
 interface Props {
-  // 列表里的实时数据；实例被删除后为 undefined。
+  // The live data from the list; undefined once the instance has been deleted.
   instance: Instance | undefined
   name: string
   tab: DetailTab
@@ -31,7 +31,7 @@ interface Props {
   onOpenCluster: (cluster: string) => void
 }
 
-// 实例详情页：概览、日志、内嵌终端、配置。
+// The instance detail page: overview, logs, embedded terminal, configuration.
 export function InstanceDetail({
   instance,
   name,
@@ -47,14 +47,15 @@ export function InstanceDetail({
   const m = useMessages()
   const [detail, setDetail] = useState<Detail | null>(null)
   const [error, setError] = useState<string | null>(null)
-  // 终端只在第一次切到它时才建立会话，之后切走也保持连接。
+  // The terminal session is only opened the first time its tab is shown, and stays connected
+  // when the user switches away.
   const [terminalOpened, setTerminalOpened] = useState(tab === 'terminal')
 
   const status = instance?.status
   const running = status === 'Running'
   const busy = Boolean(operation)
 
-  // 状态变化（启动、停止、改配置）后重新读取详情。
+  // Read the details again after a state change (start, stop, edited configuration).
   useEffect(() => {
     let alive = true
     InstanceService.Detail(name).then(
@@ -151,7 +152,7 @@ export function InstanceDetail({
             <LogViewer instance={name} />
           </TabsContent>
 
-          {/* forceMount：切到别的标签页时终端会话不断开，只是隐藏。 */}
+          {/* forceMount: switching to another tab hides the terminal without ending its session. */}
           <TabsContent value="terminal" forceMount className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
             {terminalOpened && running ? (
               <TerminalView instance={name} />
@@ -344,7 +345,7 @@ function Empty({ children }: { children: ReactNode }) {
   return <p className="text-xs text-muted-foreground">{children}</p>
 }
 
-// 把一条端口转发规则写成"宿主机 → 虚拟机"的形式。
+// Writes a port forwarding rule as "host → VM".
 function describeForward(m: Messages, rule: PortForward): string {
   const range = (single: number, [from, to]: number[]) => (from && to && from !== to ? `${from}-${to}` : String(single || from || ''))
   const guest = rule.guestSocket || `${rule.guestIP || '127.0.0.1'}:${range(rule.guestPort, rule.guestPortRange)}`

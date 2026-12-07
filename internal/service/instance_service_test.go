@@ -23,7 +23,7 @@ type emitted struct {
 	data any
 }
 
-// recorder 收集服务发出的事件，替代真实的 Wails 事件总线。
+// recorder collects the events the service emits, in place of the real Wails event bus.
 type recorder struct {
 	mu     sync.Mutex
 	events []emitted
@@ -54,7 +54,7 @@ func (r *recorder) named(name string) []emitted {
 	return out
 }
 
-// waitFor 等到 cond 成立；超时则让测试失败。
+// waitFor waits until cond holds, and fails the test on timeout.
 func (r *recorder) waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.After(10 * time.Second)
@@ -67,7 +67,8 @@ func (r *recorder) waitFor(t *testing.T, what string, cond func() bool) {
 	}
 }
 
-// newTestService 返回接到假 limactl 上的服务，后台循环没有启动。
+// newTestService returns a service connected to the fake limactl, with the background loops
+// not started.
 func newTestService(t *testing.T) (*InstanceService, *limatest.Fake, *recorder) {
 	t.Helper()
 	fake := limatest.New(t)
@@ -101,7 +102,8 @@ func TestRefreshEmitsOnlyWhenSnapshotChanges(t *testing.T) {
 	}
 }
 
-// 操作开始和结束时实例列表本身可能没变，但 operations 变了，同样要推送。
+// When an operation begins or ends the instance list itself may be unchanged, but operations
+// has changed and has to be pushed all the same.
 func TestRefreshEmitsWhenOperationChanges(t *testing.T) {
 	s, fake, rec := newTestService(t)
 	ctx := context.Background()
@@ -134,7 +136,7 @@ func TestSnapshotOperationsIsNeverNil(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// nil map 序列化成 null，前端按对象取值会出错。
+	// A nil map serialises to null, and the frontend would fail reading it as an object.
 	if snap.Operations == nil || snap.Instances == nil {
 		t.Errorf("snapshot has nil fields: %#v", snap)
 	}
@@ -164,7 +166,7 @@ func TestHandleEventEmitsProgressAndRequestsRefresh(t *testing.T) {
 		t.Error("event did not request a refresh")
 	}
 
-	// 不带进度的事件只触发刷新，不发进度事件。
+	// An event without progress only triggers a refresh; no progress event is sent.
 	s.handleEvent(lima.Event{Instance: "mgmt", Event: lima.EventPayload{Status: lima.EventStatus{Running: true}}})
 	if got := len(rec.named(eventInstanceProgress)); got != 1 {
 		t.Errorf("%d progress events after a non-progress event, want 1", got)
@@ -181,7 +183,7 @@ func TestOperationsAreExclusivePerInstance(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "busy") {
 		t.Errorf("Stop while starting = %v, want busy error", err)
 	}
-	// 其他实例不受影响。
+	// Other instances are not affected.
 	if err := s.beginOperation("worker", opStopping); err != nil {
 		t.Errorf("operation on another instance was blocked: %v", err)
 	}
@@ -256,7 +258,8 @@ func TestInfo(t *testing.T) {
 	}
 }
 
-// 端到端跑一遍后台循环：事件流里的进度被转发，列表被推送，关闭时子进程和 goroutine 都能退出。
+// Runs the background loops end to end: progress from the event stream is forwarded, the list
+// is pushed, and on shutdown the child process and the goroutines all exit.
 func TestBackgroundLoopsPushUpdatesAndShutDown(t *testing.T) {
 	fake := limatest.New(t)
 	fake.SetList(listRunning)

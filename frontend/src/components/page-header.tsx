@@ -6,11 +6,11 @@ import { cn } from '@/lib/utils'
 interface Props {
   title: string
   description?: string
-  // 右侧的操作按钮。
+  // The action buttons on the right.
   children?: ReactNode
 }
 
-// 每个页面顶部的标题栏；空白处可以拖动窗口。
+// The title bar at the top of every page; the window can be dragged by its empty areas.
 export function PageHeader({ title, description, children }: Props) {
   const { state } = useSidebar()
 
@@ -18,7 +18,8 @@ export function PageHeader({ title, description, children }: Props) {
     <header
       className={cn(
         'app-drag flex h-12 shrink-0 items-center gap-2 border-b px-4',
-        // 侧边栏折叠后，macOS 的红绿灯按钮会落在标题栏左上角，这里把位置让出来。
+        // With the sidebar collapsed, the macOS traffic lights end up over the top-left corner of the
+        // title bar; this leaves room for them.
         state === 'collapsed' && 'pl-10',
       )}
     >

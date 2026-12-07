@@ -4,12 +4,12 @@ import { zh, type Messages } from './zh'
 
 export type { LocalizedText, Messages } from './zh'
 
-// 界面实际使用的语言。
+// The language the UI is actually shown in.
 export type Locale = 'zh' | 'en'
-// 用户的选择：跟随系统，或者固定为某一种语言。
+// What the user chose: follow the system, or one fixed language.
 export type Language = Locale | 'system'
 
-// 各语言用它自己的写法显示，不随界面语言变化。
+// Each language is shown in its own spelling, whatever the UI language is.
 export const LANGUAGE_NAMES: Record<Locale, string> = { zh: '中文', en: 'English' }
 
 const STORAGE_KEY = 'lima-desktop.language'
@@ -20,7 +20,8 @@ interface State {
   locale: Locale
 }
 
-// 系统语言：按浏览器给出的偏好顺序取第一个认识的；都不认识时用英文。
+// The system language: the first one we know in the order of preference the browser gives, or
+// English when we know none of them.
 function systemLocale(): Locale {
   const tags = navigator.languages?.length ? navigator.languages : [navigator.language]
   for (const tag of tags) {
@@ -42,7 +43,7 @@ function storedLanguage(): Language {
       return value
     }
   } catch {
-    // 读不了本地存储（例如被禁用）时按跟随系统处理。
+    // When local storage cannot be read (for example it is disabled), follow the system.
   }
   return 'system'
 }
@@ -64,7 +65,7 @@ function apply(next: State) {
 
 apply(state)
 
-// 跟随系统时，系统语言变了界面也跟着变。
+// When following the system, the UI changes with the system language.
 window.addEventListener('languagechange', () => {
   if (state.language === 'system' && systemLocale() !== state.locale) {
     apply(resolve('system'))
@@ -76,7 +77,8 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
-// 切换语言并记住这个选择；选"跟随系统"时清掉记录。
+// Switches the language and remembers the choice; choosing "follow the system" clears the
+// record.
 export function setLanguage(language: Language) {
   try {
     if (language === 'system') {
@@ -85,12 +87,13 @@ export function setLanguage(language: Language) {
       localStorage.setItem(STORAGE_KEY, language)
     }
   } catch {
-    // 存不下来也不影响这一次的切换。
+    // Failing to store it does not affect this switch.
   }
   apply(resolve(language))
 }
 
-// 当前语言的文案。给不在组件里的代码用（例如提示框）；组件里用 useMessages，语言切换时才会重新渲染。
+// The messages of the current language, for code outside components (for example notices).
+// Components use useMessages, which re-renders them when the language changes.
 export function messages(): Messages {
   return DICTIONARIES[state.locale]
 }
@@ -99,12 +102,13 @@ export function useMessages(): Messages {
   return DICTIONARIES[useSyncExternalStore(subscribe, () => state.locale)]
 }
 
-// 用户选的语言（可能是"跟随系统"），用于语言切换菜单。
+// The language the user chose (possibly "follow the system"), for the language menu.
 export function useLanguage(): Language {
   return useSyncExternalStore(subscribe, () => state.language)
 }
 
-// 在文案表里按后端给的取值查文案，查不到时原样显示这个取值。
+// Looks up the message for a value given by the backend in a table; a value that is not found
+// is shown as it is.
 export function lookup(table: Record<string, string>, key: string): string {
   return table[key] ?? key
 }

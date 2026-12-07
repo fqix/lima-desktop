@@ -12,7 +12,8 @@ import (
 	"github.com/fqix/lima-desktop/internal/lima/limatest"
 )
 
-// 取自 limactl 2.3.0 `list --format json` 的真实输出，删减了 config 的内容并隐去了本机路径。
+// Taken from real `list --format json` output of limactl 2.3.0, with the content of config cut
+// down and the local paths replaced.
 const listOutput = `{"name":"mgmt","hostname":"lima-mgmt","status":"Running","dir":"/home/u/.lima/mgmt","vmType":"vz","arch":"aarch64","cpus":4,"memory":4294967296,"disk":42949672960,"message":"hint","network":[{"lima":"user-v2","interface":"lima0"}],"sshLocalPort":63119,"sshConfigFile":"/home/u/.lima/mgmt/ssh.config","hostAgentPID":43819,"driverPID":43819,"sshAddress":"127.0.0.1","protected":false,"limaVersion":"2.3.0","param":{"token":"secret"},"config":{"vmType":"vz","images":[{"location":"https://example.invalid/a.img"}]}}
 {"name":"worker-01","hostname":"lima-worker-01","status":"Stopped","dir":"/home/u/.lima/worker-01","vmType":"qemu","arch":"x86_64","cpus":2,"memory":6442450944,"disk":26843545600,"sshLocalPort":0,"sshAddress":"127.0.0.1","protected":true,"limaVersion":"2.3.0","errors":["disk is broken"]}
 `
@@ -45,7 +46,7 @@ func TestParseInstancesEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseInstances: %v", err)
 	}
-	// 必须是空切片而不是 nil，否则前端拿到的是 null。
+	// It has to be an empty slice and not nil, or the frontend would get null.
 	if got == nil || len(got) != 0 {
 		t.Errorf("got %#v, want empty non-nil slice", got)
 	}
@@ -137,7 +138,8 @@ func TestBuildEnv(t *testing.T) {
 		}
 	}
 	dirs := strings.Split(path, ":")
-	// 原有顺序保留在最前，之后是 limactl 所在目录，再是兜底目录；/usr/bin 不重复出现。
+	// The original order stays in front, followed by the directory of limactl and then the
+	// fallback directories; /usr/bin does not appear twice.
 	wantPrefix := []string{"/usr/bin", "/custom/bin", "/opt/lima/bin", "/opt/homebrew/bin", "/usr/local/bin"}
 	if len(dirs) < len(wantPrefix) || !reflect.DeepEqual(dirs[:len(wantPrefix)], wantPrefix) {
 		t.Errorf("PATH = %v, want prefix %v", dirs, wantPrefix)
@@ -240,7 +242,8 @@ func TestClientStart(t *testing.T) {
 	}
 }
 
-// `limactl start NAME` 会为不存在的名字新建实例，Start 必须在调用它之前拦下来。
+// `limactl start NAME` creates an instance for a name that does not exist; Start has to stop
+// that before calling it.
 func TestClientStartUnknownInstanceDoesNotCreate(t *testing.T) {
 	fake := limatest.New(t)
 	fake.SetList(listOutput)
@@ -338,7 +341,7 @@ func TestWatchStopsOnCancel(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- c.Watch(ctx, func(ev Event) { got <- ev }) }()
 
-	// 先确认事件流已经在工作，再取消。
+	// Make sure the event stream is working before cancelling.
 	for i := 0; i < 2; i++ {
 		select {
 		case <-got:

@@ -1,6 +1,7 @@
-// 启动"找不到 limactl"场景下的被测应用，供 install.spec.ts 使用：
-// 应用不看系统里的 limactl，下载地址指向本进程里的一个小文件服务器，
-// 压缩包里装的是 e2e/fake 下的假 limactl。由 playwright.config.ts 的 webServer 调用。
+// Starts the app under test for the "no limactl found" scenario, used by install.spec.ts: the
+// app ignores a limactl on the system, the download address points to a small file server in
+// this process, and the archive holds the fake limactl from e2e/fake. Run by the webServer of
+// playwright.config.ts.
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -9,14 +10,15 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-// 与 server.mjs 的 .tmp 分开：两个脚本同时启动，各自清理自己的目录。
+// Kept apart from the .tmp of server.mjs: both scripts start at the same time, and each cleans
+// its own directory.
 const tmp = path.join(here, '.tmp-install')
 const binary = process.env.E2E_SERVER_BINARY ?? path.resolve(here, '../../bin/lima-desktop-server')
 const port = process.env.E2E_INSTALL_PORT ?? '18651'
 const downloadPort = process.env.E2E_DOWNLOAD_PORT ?? '18652'
 
 if (!existsSync(binary)) {
-  console.error(`找不到 ${binary}，请先在仓库根目录执行：wails3 task build:server`)
+  console.error(`${binary} not found; run this in the repository root first: wails3 task build:server`)
   process.exit(1)
 }
 
@@ -27,8 +29,10 @@ const staging = path.join(tmp, 'staging')
 mkdirSync(home, { recursive: true })
 mkdirSync(lima, { recursive: true })
 
-// 压缩包的结构和官方发布一致：bin/limactl。假 limactl 在自己所在的目录里找模板，所以整个 fake 目录都放进 bin。
-// 另外塞进一段压不动的随机数据，让下载持续得足够久，界面上的进度和"取消"才来得及测。
+// The archive is laid out like the official release: bin/limactl. The fake limactl looks for
+// templates in its own directory, so the whole fake directory goes into bin. A chunk of
+// incompressible random data is added so that the download lasts long enough for the progress
+// and "cancel" in the UI to be tested.
 const version = '9.9.9'
 const archiveName = `lima-${version}-e2e.tar.gz`
 cpSync(path.join(here, 'fake'), path.join(staging, 'bin'), { recursive: true })
@@ -37,7 +41,7 @@ writeFileSync(path.join(staging, 'share', 'lima', 'padding.bin'), randomBytes(3 
 execFileSync('tar', ['-czf', path.join(tmp, archiveName), '-C', staging, '.'])
 const archive = readFileSync(path.join(tmp, archiveName))
 
-// 发布信息的键是 Go 的 GOOS/GOARCH。
+// Release information is keyed by GOOS/GOARCH of Go.
 const goarch = { x64: 'amd64', arm64: 'arm64' }[process.arch] ?? process.arch
 const release = {
   version,
@@ -52,8 +56,9 @@ const release = {
 }
 writeFileSync(path.join(tmp, 'release.json'), JSON.stringify(release, null, 2))
 
-// 文件服务器：一小块一小块地发，整个下载持续两三秒。
-// .tmp-install/fail-download 存在时返回 503，测试用它演练下载失败。
+// The file server sends small chunks, so that the whole download takes two or three seconds.
+// While .tmp-install/fail-download exists it answers 503; tests use that to rehearse a failed
+// download.
 const CHUNK = 64 << 10
 const CHUNK_DELAY_MS = 40
 const downloads = createServer((req, res) => {
@@ -88,14 +93,16 @@ const child = spawn(binary, [], {
   stdio: ['ignore', log, log],
   env: {
     ...process.env,
-    // 开发机上多半装了真的 Lima：让应用只认自己下载的那份。
+    // A development machine most likely has the real Lima installed: make the app accept only the
+    // copy it downloaded itself.
     LIMA_DESKTOP_IGNORE_SYSTEM_LIMA: '1',
     LIMA_DESKTOP_LIMA_RELEASE: path.join(tmp, 'release.json'),
-    // 下载目录在 HOME 下（macOS：Library/Application Support；Linux：XDG 数据目录），不能碰真实的那份。
+    // The download directory is under HOME (macOS: Library/Application Support; Linux: the XDG
+    // data directory); the real one must not be touched.
     HOME: home,
     XDG_CONFIG_HOME: path.join(home, '.config'),
     XDG_DATA_HOME: path.join(home, '.local', 'share'),
-    // 下载下来的假 limactl 把状态写在这里。
+    // The downloaded fake limactl writes its state here.
     FAKE_LIMA_ROOT: lima,
     WAILS_SERVER_PORT: port,
   },

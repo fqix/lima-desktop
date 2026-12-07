@@ -1,7 +1,8 @@
-# 假模板目录
+# Fake template directory
 
-界面端到端测试用的模板说明，格式与 Lima 随模板附带的 README 相同：
-应用从 "Template list" 一节读出每个模板的分类和说明。
+Template descriptions for the UI end-to-end tests, in the format of the README that Lima ships
+with its templates: the app reads the category and description of each template from the
+"Template list" section.
 
 ## Template list
 

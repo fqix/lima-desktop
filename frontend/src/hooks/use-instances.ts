@@ -12,29 +12,32 @@ import {
 } from '@/lib/api'
 import { errorMessage } from '@/lib/format'
 
-// 启动进度在最后一次更新后保留这么久；之后认为它已经过时，不再显示。
+// Start progress is kept this long after its last update; after that it counts as stale and is
+// no longer shown.
 const PROGRESS_TTL_MS = 20_000
 
-// 找不到 limactl 时，由应用下载 Lima 的过程。
+// The download of Lima by the app when no limactl is found.
 export interface LimaInstallState {
-  // 正在下载或解压时的进度；没有在进行时为 null。total 为 0 表示总大小未知。
+  // The progress while downloading or extracting; null when nothing is in progress. A total of 0
+  // means the size is unknown.
   progress: { phase: string; done: number; total: number } | null
-  // 最近一次下载失败的原因。
+  // Why the latest download failed.
   error: string | null
   start: () => void
   cancel: () => void
 }
 
 export interface InstancesState {
-  // limactl 的可用情况；还没查到时为 null。
+  // Whether limactl is available; null until that is known.
   info: Info | null
-  // 按名称排序的实例；首次加载完成前为 null。
+  // The instances sorted by name; null until the first load has finished.
   instances: Instance[] | null
-  // 正在执行操作的实例：实例名 -> 操作。
+  // Instances with an operation in progress: instance name -> operation.
   operations: Record<string, string>
-  // 各实例最近一次启动进度。操作进行期间一直保留，哪怕很久没有新的进展。
+  // The latest start progress of each instance. It is kept for as long as the operation runs,
+  // even when nothing new has come in for a long time.
   progress: Record<string, Progress>
-  // 加载实例列表失败的原因。
+  // Why loading the instance list failed.
   loadError: string | null
   reload: () => void
   install: LimaInstallState
@@ -65,7 +68,8 @@ export function useInstances(): InstancesState {
       })
   }, [])
 
-  // 查询 limactl 的可用情况；可用时顺带加载实例列表。启动时查一次，Lima 下载完成后再查一次。
+  // Queries whether limactl is available and, when it is, loads the instance list as well. Done
+  // once at start-up and once more when Lima has been downloaded.
   const refreshInfo = useCallback(() => {
     InstanceService.Info()
       .then((next) => {
@@ -76,7 +80,8 @@ export function useInstances(): InstancesState {
         if (next.available) {
           reload()
         }
-        // 下载是在这个页面打开之前开始的（例如下载途中刷新了页面）：先显示为进行中，具体进度等下一个事件。
+        // The download began before this page was opened (for example the page was reloaded during the
+        // download): show it as in progress and wait for the next event for the actual numbers.
         if (next.installing) {
           setInstallProgress((current) => current ?? { phase: 'downloading', done: 0, total: next.download?.size ?? 0 })
         }
@@ -99,9 +104,10 @@ export function useInstances(): InstancesState {
   const downloadSize = info?.download?.size ?? 0
   const startInstall = useCallback(() => {
     setInstallError(null)
-    // 立刻给出反馈，不等第一个进度事件。
+    // Give feedback at once, without waiting for the first progress event.
     setInstallProgress({ phase: 'downloading', done: 0, total: downloadSize })
-    // 结果既会从这里返回，也会通过事件送达；两边做的是同一件事，谁先到都可以。
+    // The result comes back from this call and also arrives as an event; both do the same thing,
+    // so it does not matter which is first.
     InstanceService.InstallLima()
       .then(() => {
         if (alive.current) {
@@ -118,7 +124,8 @@ export function useInstances(): InstancesState {
   }, [refreshInfo, downloadSize])
 
   const cancelInstall = useCallback(() => {
-    // 取消的结果由 InstallLima 的返回和事件体现，这里不需要处理。
+    // The outcome of the cancellation shows in what InstallLima returns and in the events; nothing
+    // to handle here.
     InstanceService.CancelLimaInstall().catch(() => {})
   }, [])
 
@@ -164,7 +171,8 @@ export function useInstances(): InstancesState {
 
     const offProgress = Events.On(InstanceProgress, (event) => {
       const update = event.data
-      // 最后一步完成后进度就没有意义了，立即清掉，免得下一次操作开始时还显示上一次的结果。
+      // Once the last step is done the progress means nothing any more. It is cleared at once, so
+      // that the next operation does not begin by showing the result of the previous one.
       if (update.done && update.step >= update.total) {
         dropProgress(update.instance)
         return
@@ -197,8 +205,9 @@ export function useInstances(): InstancesState {
     }
   }
 
-  // 事件来得最快；但一个步骤可能持续几分钟没有新事件，事件带来的那份过一会儿就会被清掉，
-  // 这时用后端随快照给出的那份（它一直留到操作结束）。
+  // Events are the fastest source. But a step can go on for minutes without a new event, and what
+  // an event brought is cleared after a while; then the copy that comes with the snapshot from
+  // the backend is used, which stays until the operation ends.
   const mergedProgress: Record<string, Progress> = {}
   for (const [name, entry] of Object.entries(snapshot?.progress ?? {})) {
     if (entry) {

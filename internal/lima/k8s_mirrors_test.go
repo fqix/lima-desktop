@@ -6,7 +6,8 @@ import (
 	"testing"
 )
 
-// 摘自 Lima 2.3.0 的 k8s.yaml：containerd 配置、kubeadm 拉镜像与初始化、"镜像已拉取"的启动检查。
+// Excerpt from the k8s.yaml of Lima 2.3.0: the containerd configuration, pulling images and
+// initialising with kubeadm, and the "images are pulled" start-up check.
 const k8sMirrorExcerpt = `provision:
 - mode: system
   script: |
@@ -78,13 +79,13 @@ func TestApplyImageRepository(t *testing.T) {
 
 	flag := " --image-repository=" + aliyunRepository
 	for _, want := range []string{
-		// pause 镜像：containerd 的 sandbox 配置跟着换仓库。
+		// The pause image: the sandbox configuration of containerd follows to the new repository.
 		`sandbox_image = "$(kubeadm config images list` + flag + ` | grep pause | sort -r | head -n1)"`,
 		`kubeadm config images list` + flag + ` --kubernetes-version="${VERSION}"`,
 		`kubeadm config images pull` + flag + ` --kubernetes-version="${VERSION}" --cri-socket=`,
-		// 启动检查里的镜像名也要一致，否则检查永远不通过。
+		// The image names in the start-up check have to match too, or the check never passes.
 		`images=\"$(kubeadm config images list` + flag + `)\"`,
-		// 缩进与 kubernetesVersion 相同，才是同一个 YAML 文档里的字段。
+		// Only with the same indentation as kubernetesVersion is it a field of the same YAML document.
 		"    kubernetesVersion: \"${VERSION}\"\n    imageRepository: \"" + aliyunRepository + "\"\n    apiServer:\n",
 	} {
 		if !strings.Contains(got, want) {
@@ -92,7 +93,7 @@ func TestApplyImageRepository(t *testing.T) {
 		}
 	}
 
-	// 不能留下任何没带仓库参数的 kubeadm config images 命令。
+	// No kubeadm config images command may be left without the repository flag.
 	stripped := strings.ReplaceAll(got, flag, "")
 	if stripped != k8sMirrorExcerpt && !strings.Contains(stripped, "imageRepository") {
 		t.Error("unexpected changes besides the repository flag")
@@ -102,7 +103,8 @@ func TestApplyImageRepository(t *testing.T) {
 			t.Errorf("command without the repository flag: %s", line)
 		}
 	}
-	// 没配置按仓库的代理时，containerd 的仓库配置段保持原样（仍受 mirror 参数控制）。
+	// Without per-registry mirrors the registry section of containerd stays as it is (still
+	// controlled by the mirror param).
 	if !strings.Contains(got, "{{- if .Param.mirror }}") {
 		t.Error("the registry section should be untouched when only the repository changes")
 	}
@@ -117,7 +119,7 @@ func TestApplyRegistryMirrors(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// certs.d 目录的配置不再依赖 mirror 参数。
+	// The certs.d directory setting no longer depends on the mirror param.
 	wantConfig := `        sandbox_image = "$(kubeadm config images list | grep pause | sort -r | head -n1)"
         [plugins."io.containerd.grpc.v1.cri".registry]
           config_path = "/etc/containerd/certs.d"
@@ -127,7 +129,7 @@ func TestApplyRegistryMirrors(t *testing.T) {
 		t.Errorf("registry config_path is not unconditional:\n%s", got)
 	}
 
-	// hosts.toml 写在重启 containerd 之前，缩进与脚本一致。
+	// hosts.toml is written before containerd is restarted, indented like the script.
 	wantScript := `    # Registry mirrors (added by Lima Desktop)
     mkdir -p /etc/containerd/certs.d/docker.io
     cat <<'EOF' >/etc/containerd/certs.d/docker.io/hosts.toml
@@ -144,18 +146,20 @@ func TestApplyRegistryMirrors(t *testing.T) {
 	if !strings.Contains(got, wantScript) {
 		t.Errorf("mirror script is wrong:\n%s", got)
 	}
-	// 模板自己的 mirror 参数那一段还在，没有被误删。
+	// The part of the template for its own mirror param is still there and was not removed by
+	// mistake.
 	if !strings.Contains(got, `[host."{{.Param.mirror}}"]`) {
 		t.Error("the template's own mirror block was removed")
 	}
-	// 只改了仓库代理，kubeadm 的命令不应该变。
+	// Only the registry mirrors changed, so the kubeadm commands should be untouched.
 	if strings.Contains(got, "--image-repository") || strings.Contains(got, "imageRepository") {
 		t.Error("image repository was changed although none was requested")
 	}
 }
 
 func TestApplyBothMirrorsAfterCNIPatch(t *testing.T) {
-	// 控制面的模板会先替换 CNI、再加镜像加速，两种改写要能叠加。
+	// The control plane template first gets its CNI replaced and then the image mirrors; the two
+	// rewrites have to work on top of each other.
 	patched, err := ApplyImageMirrors(k8sMirrorExcerpt, ImageMirrors{
 		Repository: aliyunRepository,
 		Registries: []RegistryMirror{{Registry: "quay.io", Mirror: "https://quay.example.com"}},
@@ -169,7 +173,8 @@ func TestApplyBothMirrorsAfterCNIPatch(t *testing.T) {
 }
 
 func TestApplyImageMirrorsUnrecognizedTemplate(t *testing.T) {
-	// 认不出模板写法时必须报错：只改一半的模板会建出一个拉不到镜像、或启动检查永远不过的集群。
+	// A template that is not recognised has to be an error: a half-changed template would create a
+	// cluster that cannot pull its images, or whose start-up check never passes.
 	for name, tt := range map[string]struct {
 		template string
 		mirrors  ImageMirrors
@@ -200,7 +205,8 @@ func TestImageMirrorsValidate(t *testing.T) {
 		}
 	}
 
-	// 这些值会被写进虚拟机里执行的脚本，任何能跳出引号或命令的写法都要拒绝。
+	// These values end up in a script that runs inside the VM, so anything that could break out of
+	// the quoting or the command has to be rejected.
 	invalid := map[string]ImageMirrors{
 		"repository with scheme":   {Repository: "https://registry.example.com/k8s"},
 		"repository with space":    {Repository: "registry.example.com/k8s --dry-run"},
@@ -224,7 +230,8 @@ func TestImageMirrorsValidate(t *testing.T) {
 	}
 }
 
-// 用本机真实的 k8s 模板验证改写：设置 LIMA_K8S_TEMPLATE 指向模板文件、LIMA_MIRROR_OUT 指向输出路径后运行。
+// Checks the rewrite against the real k8s template of this machine: run it with
+// LIMA_K8S_TEMPLATE pointing to the template file and LIMA_MIRROR_OUT to the output path.
 func TestApplyImageMirrorsToRealTemplate(t *testing.T) {
 	source, out := os.Getenv("LIMA_K8S_TEMPLATE"), os.Getenv("LIMA_MIRROR_OUT")
 	if source == "" || out == "" {
@@ -234,7 +241,7 @@ func TestApplyImageMirrorsToRealTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 与控制面的实际流程一致：先换 CNI，再加镜像加速。
+	// Same order as for a real control plane: replace the CNI first, then add the image mirrors.
 	template, err := K8sControlPlaneTemplate(string(data), ComponentChoice{ID: "cilium", Version: "1.20.5"})
 	if err != nil {
 		t.Fatal(err)

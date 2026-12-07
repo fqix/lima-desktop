@@ -35,7 +35,7 @@ func TestK8sNodeCreateOptions(t *testing.T) {
 
 	t.Run("worker joins with the three template parameters", func(t *testing.T) {
 		join := &JoinInfo{URL: "https://192.168.104.3:6443", Token: "abcdef.0123456789abcdef", CACertHash: "sha256:feed"}
-		// 工作节点不需要 API 端口转发，即使传了也不应该生成规则。
+		// A worker needs no API port forward; no rule should be generated even when a port is passed.
 		opts, err := K8sNodeCreateOptions(K8sNodeOptions{Name: "dev-worker-1", Join: join, APIPort: 16443})
 		if err != nil {
 			t.Fatal(err)
@@ -72,7 +72,8 @@ func TestK8sNodeCreateOptions(t *testing.T) {
 }
 
 func TestParseJoinCommand(t *testing.T) {
-	// `kubeadm token create --print-join-command` 的真实输出格式（末尾带空格和换行）。
+	// The real output format of `kubeadm token create --print-join-command` (with a trailing space
+	// and newline).
 	out := "kubeadm join 192.168.104.3:6443 --token abcdef.0123456789abcdef --discovery-token-ca-cert-hash sha256:1f2e3d \n"
 	got, err := parseJoinCommand(out)
 	want := JoinInfo{URL: "https://192.168.104.3:6443", Token: "abcdef.0123456789abcdef", CACertHash: "sha256:1f2e3d"}
@@ -80,12 +81,13 @@ func TestParseJoinCommand(t *testing.T) {
 		t.Errorf("parseJoinCommand = %+v, %v; want %+v", got, err, want)
 	}
 
-	// 前面夹着警告行也能找到。
+	// It is found with warning lines in front of it too.
 	if _, err := parseJoinCommand("W1204 preflight: something\n" + out); err != nil {
 		t.Errorf("join command after a warning line: %v", err)
 	}
 
-	// 认不出来时报错，并且不能把可能含令牌的输出带进错误信息。
+	// When it is not recognised an error is returned, and the output, which may contain a token,
+	// must not end up in the error message.
 	_, err = parseJoinCommand("error: token abcdef.SECRET could not be created")
 	if err == nil || strings.Contains(err.Error(), "SECRET") {
 		t.Errorf("error = %v; want a generic error without the output", err)
@@ -131,7 +133,8 @@ func TestK8sShellCommands(t *testing.T) {
 		if calls := fake.Calls(); !reflect.DeepEqual(calls, want) {
 			t.Errorf("calls = %q", calls)
 		}
-		// 节点名会拼进虚拟机里执行的命令，必须是规矩的名字。
+		// The node name is put into a command that runs inside the VM, so it has to be a well-formed
+		// name.
 		if err := c.K8sDeleteNode(ctx, "dev-cp", "--all"); err == nil {
 			t.Error("K8sDeleteNode accepted --all")
 		}
@@ -169,7 +172,7 @@ users:
 	if !strings.Contains(got, "    server: https://127.0.0.1:16443\n") {
 		t.Errorf("server port was not rewritten:\n%s", got)
 	}
-	// 只动 server 那一行。
+	// Only the server line is touched.
 	if strings.Replace(got, ":16443", ":6443", 1) != kubeconfig {
 		t.Errorf("other lines changed:\n%s", got)
 	}
@@ -211,7 +214,7 @@ func TestValidateK8sRelease(t *testing.T) {
 }
 
 func TestParseK8sReleases(t *testing.T) {
-	// 摘自 Lima 2.3.0 的 k8s.yaml。
+	// Excerpt from the k8s.yaml of Lima 2.3.0.
 	const template = `param:
   # The release can be either "stable" or "v1.xx" (branch)
   release: "v1.37"
@@ -224,7 +227,7 @@ func TestParseK8sReleases(t *testing.T) {
 		t.Errorf("parseK8sReleases = %+v, %v; want %+v", got, err, want)
 	}
 
-	// 小版本号很小时不会列出负数。
+	// With a very low minor version no negative numbers are listed.
 	early, err := parseK8sReleases("release: v2.1\n")
 	if err != nil || !reflect.DeepEqual(early.Options, []string{"v2.1", "v2.0"}) {
 		t.Errorf("early release = %+v, %v", early, err)

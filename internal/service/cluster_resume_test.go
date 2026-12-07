@@ -12,7 +12,7 @@ import (
 	"github.com/fqix/lima-desktop/internal/lima"
 )
 
-// statesOf 把 "实例=状态" 写成的列表变成 planResume 要的状态表。
+// statesOf turns a list written as "instance=state" into the state table planResume takes.
 func statesOf(pairs ...string) map[string]string {
 	states := map[string]string{}
 	for _, pair := range pairs {
@@ -29,11 +29,12 @@ func TestPlanResume(t *testing.T) {
 		cluster Cluster
 		states  map[string]string
 		want    []string
-		// 下面几项只在相关时检查。
+		// The following are only checked when relevant.
 		wantStart, wantJoin, wantFresh []string
 	}{
 		{
-			// 应用在控制面还没装完时退出：虚拟机自己装完了，组件没人装。
+			// The app quit before the control plane had finished installing: the VM finished on its own,
+			// and nobody installed the components.
 			name:    "control plane running, storage component missing",
 			cluster: Cluster{Name: "dev", ControlPlane: "dev-cp", Components: localPath},
 			states:  statesOf("dev-cp=Running"),
@@ -58,7 +59,8 @@ func TestPlanResume(t *testing.T) {
 			want:    []string{"wait-control-plane(dev-cp)"},
 		},
 		{
-			// 登记过的三个工作节点里，一个实例没了，一个停着，一个在运行；另外还差两个没建。
+			// Of the three registered workers one has no instance, one is stopped and one is running; two
+			// more are still to be created.
 			name: "workers in every state",
 			cluster: Cluster{
 				Name: "dev", ControlPlane: "dev-cp",
@@ -77,7 +79,8 @@ func TestPlanResume(t *testing.T) {
 			wantFresh: []string{"dev-worker-4", "dev-worker-5"},
 		},
 		{
-			// 记下的数量比已有的少（之后手动加过节点）：不删也不加。
+			// The recorded number is lower than what exists (nodes were added by hand later): nothing is
+			// deleted and nothing is added.
 			name: "more workers than were asked for",
 			cluster: Cluster{
 				Name: "dev", ControlPlane: "dev-cp", Workers: []string{"dev-worker-1", "dev-worker-2"},
@@ -103,14 +106,16 @@ func TestPlanResume(t *testing.T) {
 		})
 	}
 
-	// 控制面的实例不存在，又没有记下创建时的设置：建不出一样的来，只能让用户重建。
+	// The control plane instance does not exist and the settings of the creation were not
+	// recorded: an identical one cannot be created, so the user has to recreate the cluster.
 	_, _, err := planResume(Cluster{Name: "dev", ControlPlane: "dev-cp"}, statesOf())
 	if err == nil || !strings.Contains(err.Error(), "create it again") {
 		t.Errorf("planResume without the control plane or its settings = %v", err)
 	}
 }
 
-// 最常见的情况：应用在创建途中重启，控制面的虚拟机自己装完了，剩下的步骤没人做。
+// The most common case: the app restarted during a creation, the control plane VM finished
+// installing on its own, and nobody did the remaining steps.
 func TestResumeFinishesAnInterruptedCreate(t *testing.T) {
 	c, _, fake, rec := newTestClusters(t)
 	seedCluster(t, c, Cluster{
@@ -127,7 +132,8 @@ func TestResumeFinishesAnInterruptedCreate(t *testing.T) {
 		t.Fatalf("cluster after resuming: %+v", cluster)
 	}
 
-	// 只做了两件事：等控制面就绪，装存储组件。没有重建也没有重启任何虚拟机。
+	// Only two things are done: waiting for the control plane to be ready and installing the
+	// storage component. No VM is recreated or restarted.
 	want := []string{"shell dev-cp sudo bash -s", "shell dev-cp sudo bash -s"}
 	if got := lifecycleCalls(fake); !reflect.DeepEqual(got, want) {
 		t.Errorf("calls = %q, want %q", got, want)
@@ -144,7 +150,7 @@ func TestResumeFinishesAnInterruptedCreate(t *testing.T) {
 		t.Errorf("phase while resuming = %q, want %q", states[0].Phase, phaseCreating)
 	}
 
-	// 完成的状态写进了文件。
+	// The completed state was written to the file.
 	reloaded := NewClusterService(c.inst)
 	reloaded.init(context.Background(), filepath.Dir(c.path))
 	defer reloaded.ServiceShutdown()
@@ -164,7 +170,8 @@ func TestResumeStartsTheControlPlaneAndAddsMissingWorkers(t *testing.T) {
 		WorkerSize: NodeSize{CPUs: 1, MemoryGiB: 2, DiskGiB: 20},
 		Pending:    &PendingCreate{Workers: 1},
 	})
-	// 控制面建出来了但没在运行。dev-worker-1 写在列表里只是为了通过启动前的存在性检查。
+	// The control plane was created but is not running. dev-worker-1 is in the list only to pass
+	// the existence check before start.
 	fake.SetList(`{"name":"dev-cp","hostname":"lima-dev-cp","status":"Stopped","dir":"/tmp/dev-cp"}` + "\n" + listJSON("dev-worker-1"))
 	fake.SetStdout(joinOutput)
 
@@ -187,7 +194,8 @@ func TestResumeStartsTheControlPlaneAndAddsMissingWorkers(t *testing.T) {
 	}
 }
 
-// 控制面的实例根本没建出来时，用记下的设置重新创建。
+// When the control plane instance was never created, it is created again from the recorded
+// settings.
 func TestResumeRecreatesTheControlPlaneFromItsSettings(t *testing.T) {
 	c, _, fake, _ := newTestClusters(t)
 	cluster := Cluster{
@@ -198,8 +206,9 @@ func TestResumeRecreatesTheControlPlaneFromItsSettings(t *testing.T) {
 		},
 	}
 	seedCluster(t, c, cluster)
-	// planResume 看到的是"不存在"（已在 TestPlanResume 里测过）；这里直接执行它算出的工作，
-	// 假 limactl 的列表里要有这个实例，创建后的启动才能通过存在性检查。
+	// planResume would see "does not exist" (covered by TestPlanResume); here the work it computes
+	// is carried out directly, and the list of the fake limactl has to contain the instance so
+	// that the start after the create passes the existence check.
 	fake.SetList(listJSON("dev-cp"))
 
 	if err := c.resume(context.Background(), cluster, resumeWork{createControlPlane: true}); err != nil {
@@ -229,7 +238,8 @@ func TestResumeFailureLeavesTheClusterResumable(t *testing.T) {
 	waitRetryInterval = 10 * time.Millisecond
 	t.Cleanup(func() { waitRetryInterval = old })
 
-	// 连不上虚拟机：等控制面的那一步会一直重试，这里在它重试期间让连接恢复。
+	// The VM cannot be reached: the step that waits for the control plane keeps retrying, and the
+	// connection is restored here while it does.
 	fake.FailOn("shell", "ssh: connect to host 127.0.0.1 port 60022: Connection refused\n")
 	if err := c.Resume("dev"); err != nil {
 		t.Fatalf("Resume: %v", err)
@@ -247,7 +257,8 @@ func TestResumeFailureLeavesTheClusterResumable(t *testing.T) {
 		t.Fatalf("cluster after the connection came back: %+v", cluster)
 	}
 
-	// 组件装失败：集群仍然是"未完成"，设置也还在，可以再继续一次。
+	// Installing a component fails: the cluster stays "incomplete" and the settings are kept, so
+	// it can be resumed once more.
 	seedCluster(t, c, Cluster{
 		Name: "again", ControlPlane: "again-cp", Incomplete: true,
 		Components: lima.ClusterComponents{Ingress: lima.ComponentChoice{ID: "custom", Manifests: []string{"https://example.com/ingress.yaml"}}},
@@ -274,7 +285,8 @@ func TestResumeRejectsUnknownClusters(t *testing.T) {
 	}
 }
 
-// 创建请求里的设置随"未完成"的集群一起存盘，创建成功后清掉。
+// The settings of a create request are saved together with the "incomplete" cluster and
+// cleared when the creation succeeds.
 func TestCreateRecordsItsRequestUntilComplete(t *testing.T) {
 	c, _, fake, _ := newTestClusters(t)
 	fake.FailOn("create", "FATA[0000] failed to download the image\n")
@@ -289,7 +301,7 @@ func TestCreateRecordsItsRequestUntilComplete(t *testing.T) {
 		t.Fatalf("pending after a failed create = %+v, want %+v", failed.Pending, want)
 	}
 
-	// 应用重启后还在：这正是"继续创建"要用的。
+	// Still there after the app restarts: this is exactly what "resume" needs.
 	reloaded := NewClusterService(c.inst)
 	reloaded.init(context.Background(), filepath.Dir(c.path))
 	defer reloaded.ServiceShutdown()
@@ -307,8 +319,9 @@ func TestCreateRecordsItsRequestUntilComplete(t *testing.T) {
 	}
 }
 
-// failingAfterWait 返回一个假 limactl：列表里有 again-cp，在实例里执行的第一个脚本
-// （等控制面就绪）成功，之后的脚本（装组件）都失败。
+// failingAfterWait returns a fake limactl whose list contains again-cp, where the first script
+// run in the instance (waiting for the control plane to be ready) succeeds and every later
+// script (installing components) fails.
 func failingAfterWait(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -338,8 +351,9 @@ esac
 	return bin
 }
 
-// scriptedLimactl 返回一个假 limactl：list 输出 list.json 的内容，`shell` 的输出由 shellCase
-// （一段 sh 的 case 分支，匹配整条命令行）决定，其余命令什么也不做。每次调用记在 calls.log 里。
+// scriptedLimactl returns a fake limactl: list prints the content of list.json, the output of
+// `shell` is decided by shellCase (branches of an sh case statement matched against the whole
+// command line), and every other command does nothing. Each call is recorded in calls.log.
 func scriptedLimactl(t *testing.T, list, shellCase string) (bin string, calls func() []string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -380,10 +394,11 @@ const stoppedWorkers = `{"name":"dev-cp","hostname":"lima-dev-cp","status":"Runn
 {"name":"dev-worker-2","hostname":"lima-dev-worker-2","status":"Stopped","dir":"/tmp/dev-worker-2"}
 `
 
-// 停着的工作节点：加入过集群的直接启动；没加入过的手里是过期的令牌，要删掉用新令牌重建。
+// Stopped workers: one that has joined the cluster is simply started; one that never joined
+// holds an expired token and has to be deleted and recreated with a new one.
 func TestResumeRebuildsWorkersThatNeverJoined(t *testing.T) {
 	c, inst, _, _ := newTestClusters(t)
-	// dev-worker-1 在集群里，dev-worker-2 不在。
+	// dev-worker-1 is in the cluster, dev-worker-2 is not.
 	bin, calls := scriptedLimactl(t, stoppedWorkers, `
       *"get node lima-dev-worker-1 "*) echo "node/lima-dev-worker-1" ;;
       *"get node lima-dev-worker-2 "*) ;;

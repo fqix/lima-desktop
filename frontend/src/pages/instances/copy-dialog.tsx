@@ -20,11 +20,11 @@ import { notifyError } from '@/lib/feedback'
 interface Props {
   instance: Instance
   onClose: () => void
-  // 拷贝成功后带着 limactl 的输出回调。
+  // Called with the output of limactl after a successful copy.
   onDone: (output: string) => void
 }
 
-// 对应 `limactl copy`：在宿主机和实例之间拷贝文件或目录。
+// For `limactl copy`: copies files or directories between the host and an instance.
 export function CopyDialog({ instance, onClose, onDone }: Props) {
   const m = useMessages()
   const [upload, setUpload] = useState(true)

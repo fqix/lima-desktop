@@ -23,7 +23,8 @@ import (
 	"github.com/fqix/lima-desktop/internal/lima/limatest"
 )
 
-// limaArchive 打一个结构与官方发布一致的压缩包，里面的 limactl 是测试用的假脚本。
+// limaArchive builds an archive laid out like the official release, in which limactl is a fake
+// script for the tests.
 func limaArchive(t *testing.T) []byte {
 	t.Helper()
 	script, err := os.ReadFile(limatest.New(t).Binary())
@@ -39,7 +40,7 @@ func limaArchive(t *testing.T) []byte {
 		mode    int64
 	}{
 		{"./bin/limactl", script, 0o755},
-		// 让假 limactl 的 watch 一直不退出，和真实的一样。
+		// Makes watch of the fake limactl never exit, like the real one.
 		{"./bin/watch-block", nil, 0o644},
 	}
 	for _, f := range files {
@@ -59,7 +60,8 @@ func limaArchive(t *testing.T) []byte {
 	return buf.Bytes()
 }
 
-// newServiceWithoutLimactl 返回一个找不到 limactl 的服务，下载地址指向 handler。
+// newServiceWithoutLimactl returns a service that finds no limactl, with the download address
+// pointing at handler.
 func newServiceWithoutLimactl(t *testing.T, archive []byte, handler http.HandlerFunc) (*InstanceService, *recorder) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -128,7 +130,8 @@ func TestInstallLimaStartsUsingTheDownload(t *testing.T) {
 	if got, want := installPhases(rec), []string{lima.InstallDownloading, lima.InstallExtracting, installDone}; !equalStrings(got, want) {
 		t.Errorf("install phases = %v, want %v", got, want)
 	}
-	// 下载完成时的那次进度一定会推送，界面的进度条才能走到头。
+	// The progress report of the finished download is always pushed, so that the progress bar in
+	// the UI reaches the end.
 	var sawComplete bool
 	for _, e := range rec.named(eventLimaInstall) {
 		p := e.data.(LimaInstallProgress)
@@ -145,7 +148,8 @@ func TestInstallLimaStartsUsingTheDownload(t *testing.T) {
 	if !after.Available || after.Binary != wantBinary || after.Version != "9.9.9" || after.Error != "" || after.Installing {
 		t.Errorf("Info after the install = %+v", after)
 	}
-	// 服务不用重启就能用：列表可以读，后台循环也已经在推送。
+	// The service works without a restart: the list can be read and the background loops are
+	// already pushing.
 	if _, err := s.List(ctx); err != nil {
 		t.Errorf("List after the install: %v", err)
 	}
@@ -156,7 +160,7 @@ func TestInstallLimaStartsUsingTheDownload(t *testing.T) {
 	}
 }
 
-// putManagedLimactl 在下载目录里放一份某个版本的 limactl。
+// putManagedLimactl puts a limactl of the given version into the download directory.
 func putManagedLimactl(t *testing.T, s *InstanceService, version string, script []byte) string {
 	t.Helper()
 	bin := filepath.Join(s.limaDir, version, "bin", "limactl")
@@ -175,7 +179,7 @@ func TestInstallLimaAdoptsAnExistingDownload(t *testing.T) {
 		requests.Add(1)
 		http.Error(w, "must not be downloaded again", http.StatusInternalServerError)
 	})
-	// 应用启动之后，另一个进程把 Lima 装好了。
+	// After the app started, another process installed Lima.
 	script, err := os.ReadFile(limatest.New(t).Binary())
 	if err != nil {
 		t.Fatal(err)
@@ -204,7 +208,7 @@ func TestInstallLimaReplacesABrokenDownload(t *testing.T) {
 	s, _ := newServiceWithoutLimactl(t, archive, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(archive)
 	})
-	// 同一个版本的目录已经在，但里面的 limactl 跑不起来。
+	// The directory of the same version exists, but the limactl in it does not run.
 	broken := putManagedLimactl(t, s, "9.9.9", []byte("#!/bin/sh\nexit 1\n"))
 
 	if err := s.InstallLima(context.Background()); err != nil {
@@ -256,7 +260,7 @@ func TestInstallLimaFailureCanBeRetried(t *testing.T) {
 func TestInstallLimaCancel(t *testing.T) {
 	archive := limaArchive(t)
 	s, rec := newServiceWithoutLimactl(t, archive, func(w http.ResponseWriter, r *http.Request) {
-		// 发出一半后停住，直到请求被取消。
+		// Send half and then stall until the request is cancelled.
 		_, _ = w.Write(archive[:len(archive)/2])
 		w.(http.Flusher).Flush()
 		<-r.Context().Done()
@@ -294,7 +298,7 @@ func TestInstallLimaCancel(t *testing.T) {
 	if entries, _ := os.ReadDir(s.limaDir); len(entries) != 0 {
 		t.Errorf("left behind after cancelling: %v", entries)
 	}
-	// 没有下载在进行时取消是空操作。
+	// Cancelling while no download is in progress does nothing.
 	s.CancelLimaInstall()
 }
 
@@ -340,7 +344,7 @@ func TestInstallLimaRefusedWithoutDownload(t *testing.T) {
 		t.Errorf("InstallLima with a broken release file = %v", err)
 	}
 
-	// 当前平台没有可下载的文件时，不提供下载。
+	// When there is no file for the current platform, no download is offered.
 	missing.releaseErr = nil
 	missing.release = lima.Release{Version: "9.9.9", BaseURL: "https://example.invalid", Assets: map[string]lima.Asset{}}
 	if info := missing.Info(context.Background()); info.Download != nil {
@@ -381,7 +385,7 @@ func TestFindClientCanIgnoreSystemLima(t *testing.T) {
 
 func TestLimaInstallDir(t *testing.T) {
 	home := t.TempDir()
-	// os.UserHomeDir 在 Unix 上读 HOME，在 Windows 上读 USERPROFILE。
+	// os.UserHomeDir reads HOME on Unix and USERPROFILE on Windows.
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 

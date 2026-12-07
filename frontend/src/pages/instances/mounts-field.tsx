@@ -7,13 +7,14 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { useMessages, type Messages } from '@/i18n'
 import type { Mount } from '@/lib/api'
 
-// 与后端 lima.MountDefault / MountNone / MountCustom 对应。
+// Corresponds to lima.MountDefault / MountNone / MountCustom in the backend.
 export type MountMode = '' | 'none' | 'custom'
 
 interface Props {
-  // 用来区分页面上多处出现的同一组控件。
+  // Tells apart the same group of controls when it appears more than once on a page.
   idPrefix: string
-  // "保持不变"这一项的文案：新建时是沿用模板，编辑时是不修改。
+  // The text of the "leave as is" option: as the template says when creating, unchanged when
+  // editing.
   defaultLabel: string
   mode: MountMode
   mounts: Mount[]
@@ -21,7 +22,7 @@ interface Props {
   onMountsChange: (mounts: Mount[]) => void
 }
 
-// 新建向导和编辑配置共用的挂载设置。
+// The mount settings shared by the create wizard and the edit dialog.
 export function MountsField({ idPrefix, defaultLabel, mode, mounts, onModeChange, onMountsChange }: Props) {
   const m = useMessages()
   const update = (index: number, patch: Partial<Mount>) =>
@@ -85,7 +86,8 @@ export function MountsField({ idPrefix, defaultLabel, mode, mounts, onModeChange
   )
 }
 
-// 检查自定义挂载是否填写完整，返回问题描述；没有问题返回 null。
+// Checks that the custom mounts are filled in completely and returns a description of the
+// problem, or null when there is none.
 export function mountsProblem(m: Messages, mode: MountMode, mounts: Mount[]): string | null {
   if (mode !== 'custom') {
     return null
@@ -105,7 +107,8 @@ export function mountsProblem(m: Messages, mode: MountMode, mounts: Mount[]): st
   return null
 }
 
-// 把多行文本拆成去掉空行的列表，用于端口转发、--set 这类"一行一个"的输入。
+// Splits multi-line text into a list without empty lines, for "one per line" inputs such as
+// port forwards and --set.
 export function splitLines(text: string): string[] {
   return text
     .split('\n')

@@ -60,16 +60,18 @@ interface Props {
   clusters: ClustersState
   instances: Instance[] | null
   operations: Record<string, string>
-  // 各实例最近一次的启动进展，集群操作进行时显示在步骤清单里。
+  // The latest start progress of each instance; shown in the checklist while a cluster operation
+  // is running.
   progress: Record<string, Progress>
-  // 需要滚动到并突出显示的集群（从实例页点过来时）。
+  // The cluster to scroll to and highlight (when coming from the instances page).
   focus: string | null
   onOpenInstance: (name: string, tab?: DetailTab) => void
-  // 重新读取实例列表；集群卡片里的节点状态来自它。
+  // Reads the instance list again; the node states in the cluster cards come from it.
   onRefreshInstances: () => void
 }
 
-// Kubernetes 集群：用 Lima 的 k8s 模板（kubeadm）创建和管理多节点集群。
+// Kubernetes clusters: creating and managing multi-node clusters with the k8s template of Lima
+// (kubeadm).
 export function KubernetesPage({ available, clusters, instances, operations, progress, focus, onOpenInstance, onRefreshInstances }: Props) {
   const m = useMessages()
   const [dialog, setDialog] = useState<DialogState>(null)
@@ -92,7 +94,7 @@ export function KubernetesPage({ available, clusters, instances, operations, pro
           size="sm"
           disabled={!available}
           onClick={() => {
-            // 集群记录和各节点的状态分别来自两个接口，一起刷新。
+            // The cluster records and the node states come from two different calls; refresh both.
             clusters.reload()
             onRefreshInstances()
           }}
@@ -221,7 +223,8 @@ function ClusterCard({ cluster, instances, operations, progress, highlighted, on
     }
   }, [highlighted])
 
-  // 工作节点是并行创建的，登记顺序不固定；按序号排好再显示。
+  // Workers are created in parallel and registered in no fixed order; sort them by number for
+  // display.
   const workers = [...(cluster.workers ?? [])].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
   const nodes = [
     { name: cluster.controlPlane, role: m.instance.roles['control-plane'], worker: false },
@@ -396,7 +399,8 @@ function ClusterCard({ cluster, instances, operations, progress, highlighted, on
   )
 }
 
-// 集群选用的组件，显示成卡片标题旁的小标签；"不安装"的不显示。
+// The components chosen for a cluster, shown as small badges next to the card title; "none" is
+// not shown.
 function componentLabels(m: Messages, cluster: Cluster): string[] {
   const labels: string[] = []
   const add = (prefix: string, choice: { id: string; version: string } | undefined) => {

@@ -16,9 +16,10 @@ import { NetworksPage } from '@/pages/networks/networks-page'
 function App() {
   useSystemTheme()
   const [page, setPage] = useState<PageId>('instances')
-  // 实例页正在看的详情；集群页点虚拟机名字时也会跳到这里。
+  // The detail being viewed on the instances page; clicking a VM name on the clusters page leads
+  // here too.
   const [instanceView, setInstanceView] = useState<InstanceView | null>(null)
-  // 从实例页跳到集群页时要突出显示的集群。
+  // The cluster to highlight when coming to the clusters page from the instances page.
   const [focusedCluster, setFocusedCluster] = useState<string | null>(null)
 
   const state = useInstances()
@@ -28,7 +29,7 @@ function App() {
   const navigate = useCallback((next: PageId) => {
     setPage(next)
     setFocusedCluster(null)
-    // 再次点击侧边栏的"实例"时回到列表。
+    // Clicking "Instances" in the sidebar again goes back to the list.
     if (next === 'instances') {
       setInstanceView(null)
     }

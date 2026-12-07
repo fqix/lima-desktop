@@ -24,14 +24,14 @@ import { run } from '@/lib/feedback'
 
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 
-// 各模式的说明在文案表的 networks.modes 里。
+// The description of each mode is in networks.modes of the message tables.
 const MODES = ['user-v2', 'shared', 'host', 'bridged'] as const
 
 type DialogState = { kind: 'create' } | { kind: 'delete'; network: Network } | null
 
 const loadNetworks = () => InstanceService.Networks().then((networks) => networks ?? [])
 
-// 对应 `limactl network`：实例可以加入的网络定义。
+// For `limactl network`: the network definitions that instances can join.
 export function NetworksPage({ available }: { available: boolean }) {
   const m = useMessages()
   const n = m.networks

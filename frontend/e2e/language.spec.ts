@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
-// 侧边栏底部的语言菜单；按钮的名称随当前语言变化。
+// The language menu at the bottom of the sidebar; the name of the button depends on the
+// current language.
 async function chooseLanguage(page: Page, menu: '语言' | 'Language', item: string) {
   await page.getByRole('button', { name: menu, exact: true }).click()
   await page.getByRole('menuitemradio', { name: item, exact: true }).click()
@@ -17,12 +18,13 @@ test('切换语言：界面立即变化，重新打开后保持，选回"跟随�
   await expect(page.getByRole('button', { name: 'New instance' }).first()).toBeVisible()
   await expect(page.getByRole('button', { name: '实例', exact: true })).toHaveCount(0)
 
-  // 其他页面和来自后端的文案（诊断页的说明）也是英文。
+  // Other pages and text from the backend (the notes on the diagnostics page) are in English as
+  // well.
   await page.getByRole('button', { name: 'Diagnostics', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Diagnostics', exact: true })).toBeVisible()
   await expect(page.getByText('Prune cache', { exact: true })).toBeVisible()
 
-  // 选择记在本地存储里，重新打开后仍然是英文。
+  // The choice is kept in local storage, so it is still English after reopening.
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Instances', exact: true })).toBeVisible()
 

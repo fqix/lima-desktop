@@ -21,7 +21,7 @@ interface Props {
   onClose: () => void
 }
 
-// 克隆和重命名都只需要一个新名字，共用这个对话框。
+// Clone and rename both need just a new name and share this dialog.
 export function NameDialog({ mode, instance, existingNames, onClose }: Props) {
   const m = useMessages()
   const [name, setName] = useState(mode === 'clone' ? `${instance.name}-copy` : instance.name)

@@ -128,7 +128,7 @@
     @apply font-sans;
     }
 }
-/* ---- 应用级样式 ---- */
+/* ---- App-level styles ---- */
 
 @layer base {
   html,
@@ -137,13 +137,15 @@
     height: 100%;
   }
   body {
-    /* 这是应用界面而不是文档：默认不可选中，需要复制的内容用 select-text 单独放开。 */
+    /* This is an app UI and not a document: nothing is selectable by default, and content that
+       is meant to be copied opts in with select-text. */
     @apply cursor-default select-none overflow-hidden;
   }
 }
 
 @layer utilities {
-  /* 标题栏是隐藏式的：标记了 app-drag 的区域可以拖动窗口，其中的控件用 app-no-drag 排除。 */
+  /* The title bar is hidden: areas marked app-drag move the window, and controls inside them
+     opt out with app-no-drag. */
   .app-drag {
     --wails-draggable: drag;
   }

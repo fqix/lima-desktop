@@ -23,7 +23,8 @@ interface Props {
   onClose: () => void
 }
 
-// 对应 `limactl edit`：改规格、挂载，或者用 --set 表达式改任意配置。
+// For `limactl edit`: changes the size and the mounts, or any setting through --set
+// expressions.
 export function EditDialog({ instance, onClose }: Props) {
   const m = useMessages()
   const currentMemory = instance.memory / GIB
@@ -39,7 +40,7 @@ export function EditDialog({ instance, onClose }: Props) {
   const memoryValue = Number(memory)
   const diskValue = Number(disk)
 
-  // 只把改动过的项传给后端；0 表示不修改。
+  // Only what was changed is sent to the backend; 0 means unchanged.
   const tuning: Tuning = {
     cpus: cpusValue !== instance.cpus ? cpusValue : 0,
     memoryGiB: memoryValue !== currentMemory ? memoryValue : 0,

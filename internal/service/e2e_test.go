@@ -1,23 +1,25 @@
 //go:build e2e
 
-// 端到端测试：用真实的 limactl 创建、启动、操作并删除虚拟机，默认不参与 `go test`。
+// End-to-end tests: they create, start, operate and delete VMs with the real limactl, and are
+// not part of a plain `go test`.
 //
 //	go test -tags e2e -run E2E -v -timeout 30m ./internal/service/
 //
-// 所有实例都建在一个临时的 LIMA_HOME 里（/tmp/lde2e-*），看不到也碰不到 ~/.lima 下已有的实例；
-// 镜像缓存（~/Library/Caches/lima）是共用的，所以只有第一次需要下载镜像。
-// 测试正常结束（包括失败）时会删掉里面的实例和目录；如果测试进程被强行中断，手动清理：
+// Every instance is created in a temporary LIMA_HOME (/tmp/lde2e-*), which neither sees nor
+// touches the instances under ~/.lima. The image cache (~/Library/Caches/lima) is shared, so
+// images are only downloaded the first time. When the tests end normally (failures included)
+// the instances and the directory are deleted; if the test process is killed, clean up by hand:
 //
 //	LIMA_HOME=/tmp/lde2e-xxxx limactl list
-//	LIMA_HOME=/tmp/lde2e-xxxx limactl delete --force <实例>
+//	LIMA_HOME=/tmp/lde2e-xxxx limactl delete --force <instance>
 //
-// 环境变量：
+// Environment variables:
 //
-//	LIMA_E2E_TEMPLATE              实例测试用的模板，默认 ubuntu-lts
-//	LIMA_E2E_KEEP=1                测试结束后保留实例和 LIMA_HOME，便于排查
-//	LIMA_E2E_K8S=1                 同时运行 Kubernetes 集群测试（约 15～25 分钟，建议 -timeout 60m）
-//	LIMA_E2E_K8S_WORKERS           集群测试的工作节点数，默认 1
-//	LIMA_E2E_K8S_IMAGE_REPOSITORY  集群测试的核心镜像仓库（镜像加速），默认用官方仓库
+//	LIMA_E2E_TEMPLATE              template for the instance tests, ubuntu-lts by default
+//	LIMA_E2E_KEEP=1                keep the instances and LIMA_HOME after the tests, for debugging
+//	LIMA_E2E_K8S=1                 also run the Kubernetes cluster test (about 15 to 25 minutes; use -timeout 60m)
+//	LIMA_E2E_K8S_WORKERS           number of workers in the cluster test, 1 by default
+//	LIMA_E2E_K8S_IMAGE_REPOSITORY  core image repository for the cluster test (image mirror); the official one by default
 package service
 
 import (
@@ -48,21 +50,24 @@ const (
 	e2eClusterTimeout = 45 * time.Minute
 )
 
-// e2eEnv 是接到真实 limactl 上的一套服务，实例都在独立的 LIMA_HOME 里。
+// e2eEnv is a set of services connected to the real limactl, with all instances in a LIMA_HOME
+// of their own.
 type e2eEnv struct {
 	svc  *InstanceService
 	rec  *recorder
 	home string
 }
 
-// newE2E 准备独立的 LIMA_HOME 并启动服务的后台循环；测试结束时删掉里面的全部实例。
+// newE2E prepares a separate LIMA_HOME and starts the background loops of the service; when
+// the test ends, every instance in it is deleted.
 func newE2E(t *testing.T) *e2eEnv {
 	t.Helper()
 	if _, err := lima.FindBinary(""); err != nil {
 		t.Skipf("limactl is not installed: %v", err)
 	}
 
-	// Lima 在实例目录下创建 unix socket，路径总长有上限，t.TempDir() 给的目录太深。
+	// Lima creates unix sockets in the instance directory, and their path length is limited; the
+	// directory t.TempDir() gives is too deep.
 	home, err := os.MkdirTemp("/tmp", "lde2e-")
 	if err != nil {
 		t.Fatalf("create LIMA_HOME: %v", err)
@@ -76,7 +81,8 @@ func newE2E(t *testing.T) *e2eEnv {
 	}
 	ctx := context.Background()
 
-	// 新的 LIMA_HOME 里必须是空的；不是的话说明隔离没有生效，后面的清理会误伤别的实例。
+	// A new LIMA_HOME has to be empty. If it is not, the isolation is not working and the cleanup
+	// below would hit other instances.
 	existing, err := client.List(ctx)
 	if err != nil {
 		t.Fatalf("list instances: %v", err)
@@ -105,7 +111,7 @@ func newE2E(t *testing.T) *e2eEnv {
 			t.Errorf("cleanup: list instances: %v", err)
 		}
 		for _, inst := range instances {
-			// 受保护的实例删不掉，先解除保护。
+			// A protected instance cannot be deleted, so remove the protection first.
 			_ = client.Protect(cleanupCtx, inst.Name, false)
 			if err := client.Delete(cleanupCtx, inst.Name, true); err != nil {
 				t.Errorf("cleanup: delete %s: %v", inst.Name, err)
@@ -118,7 +124,8 @@ func newE2E(t *testing.T) *e2eEnv {
 	return &e2eEnv{svc: svc, rec: rec, home: home}
 }
 
-// step 打印带耗时的进度行，返回的函数在这一步结束时调用。
+// step prints a progress line with the time taken; the returned function is called when the
+// step ends.
 func step(t *testing.T, name string) func() {
 	t.Helper()
 	t.Logf("⏳ %s ...", name)
@@ -131,7 +138,8 @@ func step(t *testing.T, name string) func() {
 	}
 }
 
-// eventually 每隔一段时间检查 cond，直到成立或超时。cond 返回的字符串是当前状态，超时时打印出来。
+// eventually checks cond at intervals until it holds or the timeout expires. The string cond
+// returns is the current state, printed on timeout.
 func eventually(t *testing.T, timeout time.Duration, what string, cond func() (bool, string)) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
@@ -173,7 +181,7 @@ func (e *e2eEnv) requireStatus(t *testing.T, name, want string) lima.Instance {
 	return inst
 }
 
-// terminalOutput 把某个终端会话到目前为止的输出拼起来。
+// terminalOutput joins the output of a terminal session so far.
 func (e *e2eEnv) terminalOutput(id string) string {
 	var out strings.Builder
 	for _, ev := range e.rec.named(eventTerminalData) {
@@ -190,8 +198,9 @@ func (e *e2eEnv) terminalOutput(id string) string {
 	return out.String()
 }
 
-// TestE2EInstanceLifecycle 走一遍单个实例的完整生命周期：
-// 创建 → 改规格 → 启动 → shell / 日志 / 拷贝 / 内嵌终端 → 保护 → 停止 → 改名 → 克隆 → 删除。
+// TestE2EInstanceLifecycle goes through the whole life of one instance:
+// create → resize → start → shell / logs / copy / embedded terminal → protect → stop → rename →
+// clone → delete.
 func TestE2EInstanceLifecycle(t *testing.T) {
 	e := newE2E(t)
 	svc := e.svc
@@ -210,11 +219,11 @@ func TestE2EInstanceLifecycle(t *testing.T) {
 		Name:     name,
 		Template: template,
 		Tuning:   lima.Tuning{CPUs: 1, MemoryGiB: 1, DiskGiB: 5, MountMode: lima.MountNone},
-		// 不装 nerdctl，省掉一次下载和解压。
+		// No nerdctl, which saves a download and an extraction.
 		Containerd: "none",
 	}
 
-	done := step(t, "检查 limactl 与模板")
+	done := step(t, "check limactl and the template")
 	info := svc.Info(ctx)
 	if !info.Available || info.Version == "" {
 		t.Fatalf("limactl unavailable: %+v", info)
@@ -239,7 +248,7 @@ func TestE2EInstanceLifecycle(t *testing.T) {
 	}
 	done()
 
-	done = step(t, "创建实例（不启动）")
+	done = step(t, "create the instance (without starting it)")
 	if err := svc.Create(ctx, opts, false); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -259,7 +268,7 @@ func TestE2EInstanceLifecycle(t *testing.T) {
 	}
 	done()
 
-	done = step(t, "停机状态下修改规格")
+	done = step(t, "resize while stopped")
 	if err := svc.Edit(ctx, name, lima.Tuning{CPUs: 2, MountMode: lima.MountNone}); err != nil {
 		t.Fatalf("Edit: %v", err)
 	}
@@ -268,7 +277,7 @@ func TestE2EInstanceLifecycle(t *testing.T) {
 	}
 	done()
 
-	done = step(t, "启动实例")
+	done = step(t, "start the instance")
 	startCtx, cancel := context.WithTimeout(ctx, e2eStartTimeout)
 	err = svc.Start(startCtx, name)
 	cancel()
@@ -279,7 +288,8 @@ func TestE2EInstanceLifecycle(t *testing.T) {
 	if running.SSHLocalPort == 0 {
 		t.Errorf("running instance has no SSH port: %+v", running)
 	}
-	// 启动进度来自 `limactl watch --json`，验证事件流真的接上了。
+	// Start progress comes from `limactl watch --json`; this checks that the event stream is
+	// really connected.
 	progress := 0
 	for _, ev := range e.rec.named(eventInstanceProgress) {
 		if p, ok := ev.data.(Progress); ok && p.Instance == name && p.Total > 0 {
@@ -289,7 +299,7 @@ func TestE2EInstanceLifecycle(t *testing.T) {
 	if progress == 0 {
 		t.Errorf("no %s events were emitted while starting", eventInstanceProgress)
 	}
-	// 状态变化要推送给前端，而不是只能靠主动查询。
+	// State changes have to be pushed to the frontend, not only be available on request.
 	eventually(t, 30*time.Second, "a pushed snapshot with the running instance", func() (bool, string) {
 		events := e.rec.named(eventInstancesChanged)
 		if len(events) == 0 {
@@ -305,7 +315,7 @@ func TestE2EInstanceLifecycle(t *testing.T) {
 	})
 	done()
 
-	done = step(t, "在实例里执行命令、读取日志")
+	done = step(t, "run a command in the instance and read the logs")
 	out, err := svc.client.Shell(ctx, name, "uname", "-s")
 	if err != nil || strings.TrimSpace(out) != "Linux" {
 		t.Fatalf("uname -s: %q, %v", out, err)
@@ -328,13 +338,13 @@ func TestE2EInstanceLifecycle(t *testing.T) {
 	if err != nil || chunk.Data == "" || chunk.Offset == 0 {
 		t.Fatalf("ReadLog: offset=%d size=%d err=%v", chunk.Offset, chunk.Size, err)
 	}
-	// 从上次的位置接着读，不应该报错，也不应该要求清空。
+	// Reading on from the last position should neither fail nor ask for a reset.
 	if next, err := svc.ReadLog(ctx, name, "ha.stderr.log", chunk.Offset); err != nil || next.Reset {
 		t.Errorf("ReadLog from offset %d: reset=%v err=%v", chunk.Offset, next.Reset, err)
 	}
 	done()
 
-	done = step(t, "宿主机与实例之间拷贝文件")
+	done = step(t, "copy files between the host and the instance")
 	hostDir := t.TempDir()
 	upload := filepath.Join(hostDir, "upload.txt")
 	const payload = "lima-desktop e2e payload\n"
@@ -356,7 +366,7 @@ func TestE2EInstanceLifecycle(t *testing.T) {
 	}
 	done()
 
-	done = step(t, "内嵌终端")
+	done = step(t, "embedded terminal")
 	termID, err := svc.TerminalOpen(name, 100, 30)
 	if err != nil {
 		t.Fatalf("TerminalOpen: %v", err)
@@ -364,7 +374,8 @@ func TestE2EInstanceLifecycle(t *testing.T) {
 	if err := svc.TerminalResize(termID, 120, 40); err != nil {
 		t.Errorf("TerminalResize: %v", err)
 	}
-	// 回显里是字面的 $((6*7))，只有 shell 真的执行了才会出现 42。
+	// The echo of the input contains the literal $((6*7)); 42 only appears if the shell really ran
+	// it.
 	if err := svc.TerminalWrite(termID, "echo lde2e-$((6*7))\n"); err != nil {
 		t.Fatalf("TerminalWrite: %v", err)
 	}
@@ -388,7 +399,7 @@ func TestE2EInstanceLifecycle(t *testing.T) {
 	}
 	done()
 
-	done = step(t, "保护实例后删除应当被拒绝")
+	done = step(t, "deleting a protected instance is refused")
 	if err := svc.SetProtected(ctx, name, true); err != nil {
 		t.Fatalf("SetProtected(true): %v", err)
 	}
@@ -404,14 +415,14 @@ func TestE2EInstanceLifecycle(t *testing.T) {
 	}
 	done()
 
-	done = step(t, "停止实例")
+	done = step(t, "stop the instance")
 	if err := svc.Stop(ctx, name, false); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
 	e.requireStatus(t, name, lima.StatusStopped)
 	done()
 
-	done = step(t, "改名与克隆")
+	done = step(t, "rename and clone")
 	if err := svc.Rename(ctx, name, renamed); err != nil {
 		t.Fatalf("Rename: %v", err)
 	}
@@ -425,7 +436,7 @@ func TestE2EInstanceLifecycle(t *testing.T) {
 	e.requireStatus(t, clone, lima.StatusStopped)
 	done()
 
-	done = step(t, "删除实例")
+	done = step(t, "delete the instance")
 	for _, victim := range []string{clone, renamed} {
 		if err := svc.Delete(ctx, victim, false); err != nil {
 			t.Fatalf("Delete %s: %v", victim, err)
@@ -437,7 +448,8 @@ func TestE2EInstanceLifecycle(t *testing.T) {
 	done()
 }
 
-// TestE2EResources 覆盖不依赖实例的资源：独立磁盘、网络和诊断信息。
+// TestE2EResources covers the resources that do not depend on an instance: standalone disks,
+// networks and the diagnostics.
 func TestE2EResources(t *testing.T) {
 	e := newE2E(t)
 	svc := e.svc
@@ -458,8 +470,8 @@ func TestE2EResources(t *testing.T) {
 		return lima.Disk{}, false
 	}
 
-	done := step(t, "磁盘：创建、扩容、删除")
-	// 不检查格式：limactl 2.3.0 即使指定 --format=raw，生成并报告的仍然是 qcow2。
+	done := step(t, "disks: create, resize, delete")
+	// The format is not checked: limactl 2.3.0 creates and reports qcow2 even with --format=raw.
 	if err := svc.DiskCreate(ctx, disk, "1GiB", ""); err != nil {
 		t.Fatalf("DiskCreate: %v", err)
 	}
@@ -481,7 +493,7 @@ func TestE2EResources(t *testing.T) {
 	}
 	done()
 
-	done = step(t, "网络与诊断信息")
+	done = step(t, "networks and diagnostics")
 	networks, err := svc.Networks(ctx)
 	if err != nil {
 		t.Fatalf("Networks: %v", err)
@@ -503,7 +515,8 @@ func TestE2EResources(t *testing.T) {
 	done()
 }
 
-// TestE2ECluster 用 kubeadm 建一个真实的多节点集群，从宿主机访问 apiserver 确认节点就绪，再整个删掉。
+// TestE2ECluster creates a real multi-node cluster with kubeadm, reaches the apiserver from
+// the host to confirm the nodes are ready, then deletes the whole cluster.
 func TestE2ECluster(t *testing.T) {
 	if os.Getenv("LIMA_E2E_K8S") == "" {
 		t.Skip("set LIMA_E2E_K8S=1 to run the Kubernetes cluster test (takes 15-25 minutes)")
@@ -524,7 +537,7 @@ func TestE2ECluster(t *testing.T) {
 	t.Cleanup(func() { _ = clusters.ServiceShutdown() })
 
 	const name = "e2e"
-	// waitIdle 等后台操作结束，期间把阶段变化打印出来。
+	// waitIdle waits for the background operation to end and prints the phase changes meanwhile.
 	waitIdle := func(timeout time.Duration) (Cluster, bool) {
 		t.Helper()
 		var last string
@@ -544,7 +557,7 @@ func TestE2ECluster(t *testing.T) {
 		return cluster, exists
 	}
 
-	done := step(t, fmt.Sprintf("创建集群（1 个控制面 + %d 个工作节点）", workers))
+	done := step(t, fmt.Sprintf("create the cluster (1 control plane + %d workers)", workers))
 	port := clusters.SuggestAPIPort()
 	err := clusters.Create(ClusterOptions{
 		Name:         name,
@@ -572,7 +585,7 @@ func TestE2ECluster(t *testing.T) {
 	}
 	done()
 
-	done = step(t, "从宿主机访问 apiserver，等待全部节点 Ready")
+	done = step(t, "reach the apiserver from the host and wait for every node to be Ready")
 	kubeconfig, err := clusters.Kubeconfig(ctx, name)
 	if err != nil {
 		t.Fatalf("Kubeconfig: %v", err)
@@ -601,7 +614,7 @@ func TestE2ECluster(t *testing.T) {
 	t.Logf("kubectl get nodes -o wide:\n%s", nodes)
 	done()
 
-	done = step(t, "删除集群")
+	done = step(t, "delete the cluster")
 	if err := clusters.Delete(name); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
@@ -623,8 +636,9 @@ func TestE2ECluster(t *testing.T) {
 
 var kubeconfigFieldRE = regexp.MustCompile(`(?m)^\s*(certificate-authority-data|client-certificate-data|client-key-data):\s*(\S+)\s*$`)
 
-// kubeClient 用 kubeconfig 里的 CA 和管理员证书构造 HTTP 客户端。
-// 这里只需要三个 base64 字段，用正则取出来，免得为测试引入 YAML 依赖。
+// kubeClient builds an HTTP client from the CA and the administrator certificate in the
+// kubeconfig. Only three base64 fields are needed, so they are taken with regular expressions
+// to avoid a YAML dependency just for the tests.
 func kubeClient(kubeconfig string) (*http.Client, error) {
 	fields := map[string][]byte{}
 	for _, match := range kubeconfigFieldRE.FindAllStringSubmatch(kubeconfig, -1) {
@@ -653,7 +667,8 @@ func kubeClient(kubeconfig string) (*http.Client, error) {
 	}, nil
 }
 
-// readyNodes 通过 apiserver 查询节点，返回 Ready 的数量和总数。
+// readyNodes queries the nodes through the apiserver and returns how many are Ready and how
+// many there are.
 func readyNodes(ctx context.Context, client *http.Client, server string) (ready, total int, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server+"/api/v1/nodes", nil)
 	if err != nil {

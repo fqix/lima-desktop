@@ -2,14 +2,15 @@ import { useCallback, useEffect, useState } from 'react'
 import { errorMessage } from '@/lib/format'
 
 export interface Resource<T> {
-  // 首次加载完成前为 null。
+  // null until the first load has finished.
   data: T | null
   error: string | null
   loading: boolean
   reload: () => void
 }
 
-// 加载一份后端数据，并提供手动刷新。enabled 为 false 时不发请求（例如 limactl 不可用）。
+// Loads a piece of backend data and offers a manual refresh. No request is made while enabled
+// is false (for example when limactl is not available).
 export function useResource<T>(load: () => Promise<T>, enabled: boolean): Resource<T> {
   const [data, setData] = useState<T | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -44,7 +45,8 @@ export function useResource<T>(load: () => Promise<T>, enabled: boolean): Resour
     return () => {
       alive = false
     }
-    // load 由调用方保证稳定（模块级函数或 useCallback），version 用来触发重新加载。
+    // The caller keeps load stable (a module-level function or useCallback); version triggers a
+    // reload.
   }, [enabled, load, version])
 
   const reload = useCallback(() => setVersion((current) => current + 1), [])

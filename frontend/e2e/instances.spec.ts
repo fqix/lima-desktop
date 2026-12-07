@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test'
 import { confirmByTyping, instanceRow, limactlCalls, openPage } from './support'
 
-// 这一组测试围绕同一个实例依次进行：创建 → 起停 → 详情与终端 → 删除。
+// These tests work on one instance, in order: create → stop and start → details and terminal →
+// delete.
 test.describe.configure({ mode: 'serial' })
 
 const NAME = 'e2e-web'
@@ -11,7 +12,7 @@ test('新建向导：从模板创建并启动实例', async ({ page }) => {
   await page.getByRole('button', { name: '新建实例' }).first().click()
   const wizard = page.getByRole('dialog', { name: '新建实例' })
 
-  // 第 1 步：名称和模板。名称不合法时不能进入下一步。
+  // Step 1: name and template. With an invalid name the next step cannot be reached.
   const next = wizard.getByRole('button', { name: '下一步' })
   await wizard.getByLabel('实例名称').fill('-bad name')
   await expect(next).toBeDisabled()
@@ -23,16 +24,16 @@ test('新建向导：从模板创建并启动实例', async ({ page }) => {
   await expect(wizard.getByText('已选：docker')).toBeVisible()
   await next.click()
 
-  // 第 2 步：规格。
+  // Step 2: size.
   await wizard.getByLabel('CPU 核数').fill('2')
   await wizard.getByLabel('内存（GiB）').fill('2')
   await wizard.getByLabel('磁盘（GiB）').fill('20')
   await next.click()
 
-  // 第 3 步：挂载与网络，保持默认。
+  // Step 3: mounts and networks, left at their defaults.
   await next.click()
 
-  // 第 4 步：确认页汇总前面的选择，并且可以让 limactl 先校验一遍。
+  // Step 4: the confirmation page sums up the choices, and can have limactl validate them first.
   await expect(wizard.getByRole('definition').filter({ hasText: NAME })).toBeVisible()
   await wizard.getByRole('button', { name: '让 limactl 校验模板和参数' }).click()
   await expect(wizard.getByText('校验通过')).toBeVisible()
@@ -40,14 +41,15 @@ test('新建向导：从模板创建并启动实例', async ({ page }) => {
   await wizard.getByRole('button', { name: '创建并启动' }).click()
   await expect(wizard).toBeHidden()
 
-  // 实例出现在列表里，启动完成后变成运行中，并显示 SSH 地址。
+  // The instance appears in the list, becomes running once it has started, and shows its SSH
+  // address.
   const row = instanceRow(page, NAME)
   await expect(row).toContainText('运行中')
   await expect(row).toContainText('2 CPU')
   await expect(row).toContainText('127.0.0.1:60022')
   await expect(page.getByText(`${NAME} 已创建并启动`)).toBeVisible()
 
-  // 界面上填的内容原样变成了 limactl 的参数。
+  // What was filled in became the arguments of limactl as it is.
   const calls = limactlCalls()
   const create = calls.find((call) => call.startsWith(`create --name=${NAME}`))
   expect(create).toBeDefined()
@@ -75,7 +77,7 @@ test('新建向导：自定义 YAML 校验不通过时显示 limactl 的原因',
   await expect(wizard.getByText('校验没有通过')).toBeVisible()
   await expect(wizard.getByText('field `images` must be set')).toBeVisible()
 
-  // 放弃创建，不应该留下实例。
+  // Giving up on the creation should leave no instance behind.
   await page.keyboard.press('Escape')
   await expect(wizard).toBeHidden()
   await expect(instanceRow(page, 'e2e-broken')).toHaveCount(0)
@@ -87,7 +89,7 @@ test('停止后再启动，状态实时更新', async ({ page }) => {
 
   await row.getByRole('button', { name: '停止', exact: true }).click()
   await expect(row).toContainText('已停止')
-  // 停机后没有 SSH 地址，也不能开终端。
+  // A stopped instance has no SSH address and cannot open a terminal.
   await expect(row).not.toContainText('127.0.0.1:60022')
   await expect(row.getByRole('button', { name: '终端' })).toHaveCount(0)
 

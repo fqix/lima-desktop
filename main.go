@@ -30,7 +30,8 @@ func main() {
 	app := application.New(application.Options{
 		Name:        "Lima Desktop",
 		Description: "Desktop client for Lima virtual machines",
-		// 顺序有意义：集群服务通过实例服务操作 limactl，实例服务要先启动。
+		// The order matters: the cluster service drives limactl through the instance service, which
+		// therefore has to start first.
 		Services: []application.Service{
 			application.NewService(instances),
 			application.NewService(service.NewClusterService(instances)),

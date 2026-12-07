@@ -10,14 +10,14 @@ interface Props {
   value: string
   onChange: (value: string) => void
   placeholder?: string
-  // 选择目录而不是文件。
+  // Pick a directory, not a file.
   directory?: boolean
-  // 文件和目录都可以选。
+  // Both files and directories can be picked.
   filesAndDirectories?: boolean
   dialogTitle?: string
 }
 
-// 宿主机路径输入框：可以手动输入，也可以用系统的文件选择框。
+// An input for a host path: it can be typed, or picked with the file dialog of the system.
 export function PathInput({ id, value, onChange, placeholder, directory = false, filesAndDirectories = false, dialogTitle }: Props) {
   const m = useMessages()
   const browse = () => {

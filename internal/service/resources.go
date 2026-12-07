@@ -6,19 +6,21 @@ import (
 	"github.com/fqix/lima-desktop/internal/lima"
 )
 
-// Diagnostics 汇总 `limactl info` 和 sudoers 相关的输出，供诊断页展示。
+// Diagnostics gathers the output of `limactl info` and of the sudoers commands for the
+// diagnostics page.
 type Diagnostics struct {
-	// Info 是 `limactl info` 的原始 JSON。
+	// Info is the raw JSON of `limactl info`.
 	Info string `json:"info"`
-	// Sudoers 是应写入 /etc/sudoers.d/lima 的内容；生成失败时为空，原因在 SudoersError。
+	// Sudoers is the content that belongs in /etc/sudoers.d/lima; it is empty when generating it
+	// failed, with the reason in SudoersError.
 	Sudoers      string `json:"sudoers"`
 	SudoersError string `json:"sudoersError"`
-	// SudoersCheck 是 `limactl sudoers --check` 的输出；SudoersOK 表示检查通过。
+	// SudoersCheck is the output of `limactl sudoers --check`; SudoersOK means the check passed.
 	SudoersCheck string `json:"sudoersCheck"`
 	SudoersOK    bool   `json:"sudoersOK"`
 }
 
-// Disks 返回 Lima 管理的独立磁盘。
+// Disks returns the standalone disks that Lima manages.
 func (s *InstanceService) Disks(ctx context.Context) ([]lima.Disk, error) {
 	ctx, cancel, err := s.withClient(ctx, listTimeout)
 	if err != nil {
@@ -28,7 +30,7 @@ func (s *InstanceService) Disks(ctx context.Context) ([]lima.Disk, error) {
 	return s.client.Disks(ctx)
 }
 
-// DiskCreate 新建磁盘。
+// DiskCreate creates a disk.
 func (s *InstanceService) DiskCreate(ctx context.Context, name, size, format string) error {
 	ctx, cancel, err := s.withClient(ctx, opTimeout)
 	if err != nil {
@@ -38,7 +40,7 @@ func (s *InstanceService) DiskCreate(ctx context.Context, name, size, format str
 	return s.client.DiskCreate(ctx, name, size, format)
 }
 
-// DiskResize 调整磁盘容量。
+// DiskResize changes the size of a disk.
 func (s *InstanceService) DiskResize(ctx context.Context, name, size string) error {
 	ctx, cancel, err := s.withClient(ctx, opTimeout)
 	if err != nil {
@@ -48,7 +50,8 @@ func (s *InstanceService) DiskResize(ctx context.Context, name, size string) err
 	return s.client.DiskResize(ctx, name, size)
 }
 
-// DiskDelete 删除磁盘，不可恢复；调用方负责事先向用户确认。
+// DiskDelete deletes a disk, which cannot be undone; the caller is responsible for asking the
+// user first.
 func (s *InstanceService) DiskDelete(ctx context.Context, name string, force bool) error {
 	ctx, cancel, err := s.withClient(ctx, opTimeout)
 	if err != nil {
@@ -58,7 +61,7 @@ func (s *InstanceService) DiskDelete(ctx context.Context, name string, force boo
 	return s.client.DiskDelete(ctx, name, force)
 }
 
-// DiskUnlock 解除磁盘上残留的占用锁。
+// DiskUnlock removes a stale in-use lock from a disk.
 func (s *InstanceService) DiskUnlock(ctx context.Context, name string) error {
 	ctx, cancel, err := s.withClient(ctx, opTimeout)
 	if err != nil {
@@ -68,7 +71,7 @@ func (s *InstanceService) DiskUnlock(ctx context.Context, name string) error {
 	return s.client.DiskUnlock(ctx, name)
 }
 
-// DiskImport 把已有的磁盘镜像文件导入为 Lima 磁盘。
+// DiskImport imports an existing disk image file as a Lima disk.
 func (s *InstanceService) DiskImport(ctx context.Context, name, file string) error {
 	ctx, cancel, err := s.withClient(ctx, startTimeout)
 	if err != nil {
@@ -78,7 +81,7 @@ func (s *InstanceService) DiskImport(ctx context.Context, name, file string) err
 	return s.client.DiskImport(ctx, name, file)
 }
 
-// Networks 返回 Lima 的网络定义。
+// Networks returns the networks defined in Lima.
 func (s *InstanceService) Networks(ctx context.Context) ([]lima.Network, error) {
 	ctx, cancel, err := s.withClient(ctx, listTimeout)
 	if err != nil {
@@ -88,7 +91,7 @@ func (s *InstanceService) Networks(ctx context.Context) ([]lima.Network, error) 
 	return s.client.Networks(ctx)
 }
 
-// NetworkCreate 新建网络。
+// NetworkCreate creates a network.
 func (s *InstanceService) NetworkCreate(ctx context.Context, opts lima.NetworkOptions) error {
 	ctx, cancel, err := s.withClient(ctx, opTimeout)
 	if err != nil {
@@ -98,7 +101,7 @@ func (s *InstanceService) NetworkCreate(ctx context.Context, opts lima.NetworkOp
 	return s.client.NetworkCreate(ctx, opts)
 }
 
-// NetworkDelete 删除网络；调用方负责事先向用户确认。
+// NetworkDelete deletes a network; the caller is responsible for asking the user first.
 func (s *InstanceService) NetworkDelete(ctx context.Context, name string) error {
 	ctx, cancel, err := s.withClient(ctx, opTimeout)
 	if err != nil {
@@ -108,7 +111,8 @@ func (s *InstanceService) NetworkDelete(ctx context.Context, name string) error 
 	return s.client.NetworkDelete(ctx, name)
 }
 
-// Prune 清理下载缓存等不再需要的对象，返回 limactl 的输出。
+// Prune removes objects that are no longer needed, such as the download cache, and returns the
+// output of limactl.
 func (s *InstanceService) Prune(ctx context.Context, keepReferred bool) (string, error) {
 	ctx, cancel, err := s.withClient(ctx, opTimeout)
 	if err != nil {
@@ -118,8 +122,9 @@ func (s *InstanceService) Prune(ctx context.Context, keepReferred bool) (string,
 	return s.client.Prune(ctx, keepReferred)
 }
 
-// Diagnostics 收集诊断信息。sudoers 相关命令失败属于常见情况（例如没装 socket_vmnet），
-// 所以只把原因记在结果里，不让整个调用失败。
+// Diagnostics collects the diagnostic information. The sudoers commands fail quite commonly
+// (for example without socket_vmnet installed), so the reason is only recorded in the result
+// and does not fail the whole call.
 func (s *InstanceService) Diagnostics(ctx context.Context) (Diagnostics, error) {
 	ctx, cancel, err := s.withClient(ctx, opTimeout)
 	if err != nil {

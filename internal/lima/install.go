@@ -23,28 +23,31 @@ import (
 	"time"
 )
 
-// Release 描述一个可以由应用下载的 Lima 版本。
+// Release describes a Lima version that the app can download.
 type Release struct {
-	// Version 不带前缀 v，例如 "2.3.0"；也是安装目录的名字。
+	// Version has no v prefix, for example "2.3.0"; it is also the name of the install directory.
 	Version string `json:"version"`
-	// BaseURL 是发布文件所在的地址，文件的完整地址是 BaseURL/v<Version>/<文件名>。
+	// BaseURL is where the release files are; the full address of a file is
+	// BaseURL/v<Version>/<file name>.
 	BaseURL string `json:"baseURL"`
-	// Assets 以 "GOOS/GOARCH"（例如 "darwin/arm64"）为键。
+	// Assets is keyed by "GOOS/GOARCH", for example "darwin/arm64".
 	Assets map[string]Asset `json:"assets"`
 }
 
-// Asset 是某个平台的压缩包。
+// Asset is the archive for one platform.
 type Asset struct {
-	// Name 是文件名，以 .tar.gz 或 .zip 结尾。
+	// Name is the file name, ending in .tar.gz or .zip.
 	Name string `json:"name"`
-	// SHA256 是文件内容的校验和（十六进制）。下载的内容与它不一致时不会安装。
+	// SHA256 is the checksum of the file content, in hex. A download that does not match it is not
+	// installed.
 	SHA256 string `json:"sha256"`
-	// Size 是文件的字节数；为 0 表示未知。
+	// Size is the file size in bytes; 0 means unknown.
 	Size int64 `json:"size"`
 }
 
-// DefaultRelease 是应用下载的 Lima 版本，也是应用测试时使用的版本。
-// 校验和取自该版本发布页上的 SHA256SUMS，大小取自发布文件列表；升级版本时两者都要更新。
+// DefaultRelease is the Lima version the app downloads, and the one the app is tested with.
+// The checksums come from SHA256SUMS on the release page of that version and the sizes from its
+// list of release files; both have to be updated when the version is raised.
 var DefaultRelease = Release{
 	Version: "2.3.0",
 	BaseURL: "https://github.com/lima-vm/lima/releases/download",
@@ -58,48 +61,53 @@ var DefaultRelease = Release{
 	},
 }
 
-// 安装过程的阶段，取值会原样给到前端。
+// The phases of an install. The values go to the frontend as they are.
 const (
 	InstallDownloading = "downloading"
 	InstallExtracting  = "extracting"
 )
 
-// InstallProgress 是安装过程中的一次进展。
+// InstallProgress is one progress report of an install.
 type InstallProgress struct {
 	Phase string
-	// Done 和 Total 是下载的字节数；Total 为 0 表示总大小未知。解压阶段两者都是 0。
+	// Done and Total are downloaded bytes; a Total of 0 means the size is unknown. Both are 0
+	// while extracting.
 	Done  int64
 	Total int64
 }
 
-// 这么久没有收到任何数据，就认为下载卡住了。是变量而不是常量，测试里会调小。
+// After this long without receiving any data the download counts as stalled. A variable and
+// not a constant, so that tests can lower it.
 var downloadStallTimeout = 60 * time.Second
 
 const (
-	// 压缩包和解压后内容的大小上限，防止来源异常时把磁盘写满。Lima 2.3.0 的压缩包约 50 MB，解压后约 130 MB。
+	// Upper bounds for the archive and for what it extracts to, so that a broken source cannot
+	// fill the disk. The Lima 2.3.0 archive is about 50 MB and extracts to about 130 MB.
 	maxArchiveBytes   = 512 << 20
 	maxExtractedBytes = 2 << 30
-	// 上次安装中断后留下的临时文件，超过这么久才清理，避免误删另一个进程正在用的文件。
+	// Temporary files left by an interrupted install are removed only when they are older than
+	// this, so that a file another process is still using is not deleted.
 	staleTempAge = time.Hour
 )
 
 var (
 	errDownloadStalled = errors.New("the download stalled: the server stopped sending data")
 
-	// 版本号会用作目录名，只接受不会引起歧义的字符。
+	// The version is used as a directory name, so only unambiguous characters are accepted.
 	releaseVersionRE = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z.+_-]*$`)
 	sha256RE         = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
-// installHTTPClient 沿用默认的 Transport（会读取 HTTPS_PROXY 等环境变量），另外限制等待响应头的时间；
-// 整个下载不设总时长上限，由 downloadStallTimeout 判断是否卡住。
+// installHTTPClient keeps the default Transport (which honours HTTPS_PROXY and the like) and
+// adds a limit on the wait for the response headers. The download as a whole has no time limit;
+// downloadStallTimeout decides whether it is stalled.
 var installHTTPClient = func() *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.ResponseHeaderTimeout = 30 * time.Second
 	return &http.Client{Transport: transport}
 }()
 
-// Validate 检查发布信息是否完整、能否安全使用。
+// Validate checks that the release information is complete and safe to use.
 func (r Release) Validate() error {
 	if !releaseVersionRE.MatchString(r.Version) || strings.Contains(r.Version, "..") {
 		return fmt.Errorf("invalid Lima version %q", r.Version)
@@ -121,20 +129,21 @@ func (r Release) Validate() error {
 	return nil
 }
 
-// Asset 返回适用于指定平台的压缩包。
+// Asset returns the archive for the given platform.
 func (r Release) Asset(goos, goarch string) (Asset, bool) {
 	asset, ok := r.Assets[goos+"/"+goarch]
 	return asset, ok
 }
 
-// URL 返回压缩包的下载地址。
+// URL returns the address the archive is downloaded from.
 func (r Release) URL(asset Asset) string {
 	return strings.TrimRight(r.BaseURL, "/") + "/v" + r.Version + "/" + asset.Name
 }
 
-// Install 下载 release 中适用于当前平台的压缩包，校验后解压到 root/<版本号>，返回其中 limactl 的路径。
-// 只有校验和一致、压缩包里确实有 limactl 时才会出现这个目录；中途失败或取消不会留下半成品。
-// report 可以为 nil。
+// Install downloads the archive of release for the current platform, verifies it, extracts it
+// to root/<version> and returns the path of the limactl in it. That directory only appears when
+// the checksum matches and the archive really contains limactl; a failure or a cancellation on
+// the way leaves nothing half-done behind. report may be nil.
 func Install(ctx context.Context, release Release, root string, report func(InstallProgress)) (string, error) {
 	if err := release.Validate(); err != nil {
 		return "", err
@@ -162,9 +171,10 @@ func Install(ctx context.Context, release Release, root string, report func(Inst
 	if err != nil {
 		return "", fmt.Errorf("create staging directory: %w", err)
 	}
-	// 成功时 staging 已经被改名，这里什么也删不到。
+	// On success staging has been renamed and there is nothing here to remove.
 	defer os.RemoveAll(staging)
-	// MkdirTemp 建出来的目录只有所有者能进，换成普通目录的权限。
+	// A directory made by MkdirTemp can only be entered by its owner; give it the permissions of
+	// an ordinary directory.
 	if err := os.Chmod(staging, 0o755); err != nil {
 		return "", fmt.Errorf("prepare staging directory: %w", err)
 	}
@@ -178,7 +188,9 @@ func Install(ctx context.Context, release Release, root string, report func(Inst
 
 	target := filepath.Join(root, release.Version)
 	if _, err := os.Lstat(target); err == nil {
-		// 同一个版本已经有一份（多半是坏的，否则不会再装一次）：先挪开再删，保证目标位置上始终是完整的目录。
+		// There already is a copy of this version (most likely a broken one, or it would not be
+		// installed again): move it aside before deleting it, so that the destination always holds a
+		// complete directory.
 		old, err := os.MkdirTemp(root, tempOldPrefix)
 		if err != nil {
 			return "", fmt.Errorf("replace %s: %w", target, err)
@@ -194,7 +206,8 @@ func Install(ctx context.Context, release Release, root string, report func(Inst
 	return filepath.Join(target, relBin), nil
 }
 
-// InstalledBinary 在 root 下查找应用自己下载的 limactl；有多个版本时取版本号最高的。
+// InstalledBinary looks under root for a limactl the app downloaded itself; with several
+// versions it takes the highest one.
 func InstalledBinary(root string) (string, bool) {
 	if root == "" {
 		return "", false
@@ -205,7 +218,7 @@ func InstalledBinary(root string) (string, bool) {
 	}
 	var versions []string
 	for _, entry := range entries {
-		// 以点开头的是安装过程中的临时目录。
+		// Names starting with a dot are temporary directories of an install in progress.
 		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
 			continue
 		}
@@ -227,7 +240,7 @@ const (
 	tempOldPrefix      = ".old-"
 )
 
-// removeStaleTemp 清理以前的安装中断后留下的临时文件。
+// removeStaleTemp removes the temporary files left behind by earlier, interrupted installs.
 func removeStaleTemp(root string) {
 	entries, err := os.ReadDir(root)
 	if err != nil {
@@ -246,11 +259,13 @@ func removeStaleTemp(root string) {
 	}
 }
 
-// download 把 url 的内容存成 dir 下的临时文件并返回路径；校验和不一致时返回错误，不留下文件。
+// download saves the content of url as a temporary file in dir and returns its path; when the
+// checksum does not match it returns an error and leaves no file behind.
 func download(ctx context.Context, url string, asset Asset, dir string, report func(InstallProgress)) (_ string, err error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	// 读取被取消打断时，报告取消的原因（例如"卡住了"），而不是笼统的 context canceled。
+	// When a read is interrupted by a cancellation, report why it was cancelled (for example
+	// "stalled") and not a bare context canceled.
 	fail := func(err error) error {
 		if cause := context.Cause(ctx); cause != nil {
 			err = cause
@@ -328,8 +343,8 @@ func download(ctx context.Context, url string, asset Asset, dir string, report f
 	return file.Name(), nil
 }
 
-// extract 把压缩包解压到 dest。所有写入都通过 os.Root 限制在 dest 之内，
-// 压缩包里的 ../ 路径、绝对路径或指向外部的符号链接都逃不出去。
+// extract unpacks the archive into dest. Every write goes through an os.Root that confines it
+// to dest, so a ../ path, an absolute path or a symlink pointing outside cannot escape.
 func extract(ctx context.Context, archive, name, dest string) error {
 	root, err := os.OpenRoot(dest)
 	if err != nil {
@@ -378,7 +393,7 @@ func (w *extractor) tarGz(archive string) error {
 		case tar.TypeSymlink:
 			err = w.symlink(header.Name, header.Linkname)
 		case tar.TypeXGlobalHeader:
-			// 只携带元数据，没有对应的文件。
+			// Carries metadata only; there is no file for it.
 		default:
 			err = fmt.Errorf("unsupported entry %q (type %q)", header.Name, header.Typeflag)
 		}
@@ -429,7 +444,7 @@ func (w *extractor) zipSymlink(entry *zip.File) error {
 		return err
 	}
 	defer content.Close()
-	// 符号链接的目标就是条目的内容，正常情况下很短。
+	// The target of a symlink is the content of the entry, and normally short.
 	target, err := io.ReadAll(io.LimitReader(content, 4096))
 	if err != nil {
 		return err
@@ -437,7 +452,8 @@ func (w *extractor) zipSymlink(entry *zip.File) error {
 	return w.symlink(entry.Name, string(target))
 }
 
-// local 把压缩包里的条目名转成 dest 下的相对路径；"./" 这样指向根目录本身的条目返回空。
+// local turns the name of an archive entry into a path relative to dest; an entry such as "./"
+// that names the root itself gives an empty string.
 func local(name string) (string, error) {
 	clean := path.Clean(strings.TrimPrefix(name, "./"))
 	if clean == "." {
@@ -472,7 +488,8 @@ func (w *extractor) file(name string, mode fs.FileMode, content io.Reader) error
 	if err := w.root.MkdirAll(filepath.Dir(rel), 0o755); err != nil {
 		return err
 	}
-	// 只保留"是否可执行"这一点：所有者总是可读写，不沿用压缩包里的 setuid 等特殊位。
+	// Only "is it executable" is kept: the owner can always read and write, and special bits of
+	// the archive such as setuid are not carried over.
 	perm := fs.FileMode(0o644)
 	if mode.Perm()&0o111 != 0 {
 		perm = 0o755
@@ -501,14 +518,16 @@ func (w *extractor) symlink(name, target string) error {
 	if err != nil {
 		return err
 	}
-	// 目标必须是相对路径，并且解析后仍在解压目录之内。
+	// The target has to be a relative path that still resolves to a place inside the extraction
+	// directory.
 	slashTarget := filepath.ToSlash(target)
 	if rel == "" || target == "" || path.IsAbs(slashTarget) ||
 		!filepath.IsLocal(filepath.Join(filepath.Dir(rel), filepath.FromSlash(slashTarget))) {
 		return fmt.Errorf("unsafe symbolic link %q -> %q in archive", name, target)
 	}
 	if runtime.GOOS == "windows" {
-		// Windows 上创建符号链接需要额外的权限。Lima 的压缩包里只有文档目录用到了符号链接，跳过不影响使用。
+		// Creating a symlink needs extra privileges on Windows. In the Lima archive only the
+		// documentation directory uses symlinks, so skipping them does no harm.
 		return nil
 	}
 	if err := w.root.MkdirAll(filepath.Dir(rel), 0o755); err != nil {
@@ -517,7 +536,7 @@ func (w *extractor) symlink(name, target string) error {
 	return w.root.Symlink(filepath.FromSlash(slashTarget), rel)
 }
 
-// executableName 返回 limactl 可执行文件在指定系统上的文件名。
+// executableName returns the file name of the limactl executable on the given system.
 func executableName(goos string) string {
 	if goos == "windows" {
 		return binaryName + ".exe"
@@ -525,7 +544,8 @@ func executableName(goos string) string {
 	return binaryName
 }
 
-// isExecutable 判断 path 是不是一个可以执行的普通文件。Windows 上没有可执行权限位，存在即可。
+// isExecutable reports whether path is a regular file that can be executed. Windows has no
+// executable permission bit, so there it only has to exist.
 func isExecutable(path string) bool {
 	info, err := os.Stat(path)
 	if err != nil || info.IsDir() {
@@ -534,8 +554,10 @@ func isExecutable(path string) bool {
 	return runtime.GOOS == "windows" || info.Mode()&0o111 != 0
 }
 
-// compareVersions 逐段比较 "2.10.0" 这样的版本号：每段先比开头的数字，数字相同再看后缀，
-// 没有后缀的更大（"2.4.0" 大于 "2.4.0-rc1"）；前面各段都相同时，段数多的更大。
+// compareVersions compares version numbers such as "2.10.0" part by part: the leading number
+// of each part first, then the suffix when the numbers are equal, where no suffix is the larger
+// one ("2.4.0" is greater than "2.4.0-rc1"); when all shared parts are equal, the version with
+// more parts is the larger one.
 func compareVersions(a, b string) int {
 	as, bs := strings.Split(a, "."), strings.Split(b, ".")
 	for i := 0; i < len(as) && i < len(bs); i++ {
@@ -559,7 +581,8 @@ func compareVersions(a, b string) int {
 	return len(as) - len(bs)
 }
 
-// splitVersionPart 把版本号的一段拆成开头的数字和其余部分："0-rc1" -> 0, "-rc1"。没有数字开头时数字按 0 算。
+// splitVersionPart splits one part of a version into its leading number and the rest: "0-rc1"
+// -> 0, "-rc1". A part that does not start with a number counts as 0.
 func splitVersionPart(part string) (int, string) {
 	end := 0
 	for end < len(part) && part[end] >= '0' && part[end] <= '9' {

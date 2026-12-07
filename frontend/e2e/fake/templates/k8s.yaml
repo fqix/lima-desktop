@@ -1,5 +1,6 @@
-# 界面端到端测试用的 k8s 模板：只保留 Lima 2.3.0 k8s.yaml 里应用会读取或改写的部分
-# （containerd 配置、kubeadm 拉镜像与初始化、flannel 安装步骤、启动检查和 param 段）。
+# The k8s template for the UI end-to-end tests: only the parts of the Lima 2.3.0 k8s.yaml that the
+# app reads or rewrites (the containerd configuration, pulling images and initialising with kubeadm,
+# the flannel install steps, the start-up check and the param section).
 minimumLimaVersion: 2.0.0
 
 base: template:_images/ubuntu-lts

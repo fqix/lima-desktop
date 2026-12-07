@@ -19,7 +19,8 @@ import (
 	"time"
 )
 
-// archiveEntry 是测试压缩包里的一个条目；link 非空时是符号链接，hard 为 true 时是硬链接。
+// archiveEntry is one entry of a test archive; a non-empty link makes it a symlink, hard set
+// to true a hard link.
 type archiveEntry struct {
 	name    string
 	content string
@@ -30,7 +31,8 @@ type archiveEntry struct {
 
 const fakeLimactl = "#!/bin/sh\necho limactl version 9.9.9\n"
 
-// limaLayout 模仿官方压缩包的结构：条目带 ./ 前缀，文档目录里有一个指向模板目录的符号链接。
+// limaLayout mimics the layout of the official archive: entries have a ./ prefix, and the
+// documentation directory has a symlink to the templates directory.
 func limaLayout() []archiveEntry {
 	return []archiveEntry{
 		{name: "./"},
@@ -106,7 +108,8 @@ func zipArchive(t *testing.T, entries []archiveEntry) []byte {
 	return buf.Bytes()
 }
 
-// releaseFor 返回一个只包含当前平台的发布信息，文件由 server 提供。
+// releaseFor returns release information for the current platform only, with the file served
+// by server.
 func releaseFor(server *httptest.Server, name string, data []byte) Release {
 	sum := sha256.Sum256(data)
 	return Release{
@@ -127,7 +130,8 @@ func serve(t *testing.T, data []byte) *httptest.Server {
 	return server
 }
 
-// assertNothingInstalled 确认失败的安装没有留下版本目录和临时文件。
+// assertNothingInstalled checks that a failed install left no version directory and no
+// temporary files behind.
 func assertNothingInstalled(t *testing.T, root string) {
 	t.Helper()
 	entries, err := os.ReadDir(root)
@@ -182,7 +186,7 @@ func TestInstallTarGz(t *testing.T) {
 		t.Errorf("InstalledBinary = %q, %v", found, ok)
 	}
 
-	// 进度：下载从 0 走到文件大小，然后进入解压。
+	// Progress: the download goes from 0 to the file size, then extraction begins.
 	if len(progress) < 3 {
 		t.Fatalf("progress = %+v", progress)
 	}
@@ -197,7 +201,7 @@ func TestInstallTarGz(t *testing.T) {
 		t.Errorf("final download progress = %+v", done)
 	}
 
-	// 安装完成后目录里只有版本目录，没有临时文件。
+	// After the install the directory holds the version directory only, and no temporary files.
 	entries, _ := os.ReadDir(root)
 	if len(entries) != 1 || entries[0].Name() != "9.9.9" {
 		t.Errorf("entries under root = %v", entries)
@@ -231,7 +235,7 @@ func TestInstallReplacesExistingVersion(t *testing.T) {
 	data := tarGz(t, limaLayout())
 	release := releaseFor(serve(t, data), "lima.tar.gz", data)
 	root := t.TempDir()
-	// 上一次留下的同版本目录，里面没有 limactl。
+	// A directory of the same version left by an earlier run, without limactl in it.
 	if err := os.MkdirAll(filepath.Join(root, "9.9.9", "leftover"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +298,8 @@ func TestInstallReportsHTTPStatus(t *testing.T) {
 	assertNothingInstalled(t, root)
 }
 
-// slowServer 先发出一部分内容，然后一直不发剩下的，直到请求被取消。
+// slowServer sends part of the content and then never sends the rest, until the request is
+// cancelled.
 func slowServer(t *testing.T, data []byte, started chan<- struct{}) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -371,7 +376,7 @@ func TestInstallRejectsUnsafeArchives(t *testing.T) {
 				t.Fatal("Install succeeded")
 			}
 			assertNothingInstalled(t, root)
-			// 解压目录之外不能多出任何东西。
+			// Nothing may appear outside the extraction directory.
 			if entries, _ := os.ReadDir(parent); len(entries) != 1 {
 				t.Errorf("entries next to the install root = %v", entries)
 			}
@@ -415,7 +420,7 @@ func TestInstalledBinaryPicksHighestVersion(t *testing.T) {
 
 	put("2.9.0", 0o755)
 	put("2.10.0", 0o755)
-	// 安装到一半的临时目录不算。
+	// The temporary directory of a half-finished install does not count.
 	put(".extract-123", 0o755)
 	if err := os.MkdirAll(filepath.Join(root, "3.0.0", "bin"), 0o755); err != nil {
 		t.Fatal(err)
@@ -545,7 +550,8 @@ func TestCompareVersions(t *testing.T) {
 }
 
 func TestBuildEnvOnWindows(t *testing.T) {
-	// 目录名里不写盘符：测试也在 Unix 上跑，那里的分隔符是冒号。
+	// No drive letters in the directory names: the test also runs on Unix, where the separator is
+	// a colon.
 	sep := string(os.PathListSeparator)
 	env := buildEnvFor("windows", []string{"SystemRoot=\\Windows", "Path=\\tools" + sep + "\\bin"}, "\\lima\\bin")
 	var paths []string
@@ -554,7 +560,8 @@ func TestBuildEnvOnWindows(t *testing.T) {
 			paths = append(paths, kv)
 		}
 	}
-	// 只能有一个 PATH：原来的 Path 被替换而不是并存，也不混进 Unix 的兜底目录。
+	// There may be only one PATH: the original Path is replaced, not kept next to it, and the Unix
+	// fallback directories are not mixed in.
 	want := "PATH=\\tools" + sep + "\\bin" + sep + "\\lima\\bin"
 	if len(paths) != 1 || paths[0] != want {
 		t.Errorf("PATH entries = %q, want [%q]", paths, want)

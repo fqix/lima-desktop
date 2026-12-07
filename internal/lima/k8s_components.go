@@ -8,18 +8,18 @@ import (
 	"strings"
 )
 
-// 组件的种类。
+// The kinds of components.
 const (
 	ComponentCNI     = "cni"
 	ComponentCSI     = "csi"
 	ComponentIngress = "ingress"
 )
 
-// 组件目录里的固定选项。
+// The fixed options of the component catalog.
 const (
-	// ComponentNone 表示不安装（只对 CSI 和 Ingress 有效）。
+	// ComponentNone means nothing is installed (only valid for CSI and Ingress).
 	ComponentNone = "none"
-	// ComponentCustom 表示由用户提供清单地址，用 kubectl apply 安装。
+	// ComponentCustom means the user supplies manifest URLs, installed with kubectl apply.
 	ComponentCustom = "custom"
 
 	cniFlannel = "flannel"
@@ -33,72 +33,76 @@ const (
 )
 
 var (
-	// 组件版本，例如 1.20.5、v3.33.1、v0.28.9。
+	// Component versions, for example 1.20.5, v3.33.1, v0.28.9.
 	componentVersionRE = regexp.MustCompile(`^v?[0-9]+(?:\.[0-9]+){1,2}(?:[-.][0-9A-Za-z.]+)?$`)
-	// 清单地址会被写进在虚拟机里执行的脚本，只允许 https 和不需要转义的字符。
+	// Manifest URLs end up in a script that runs inside the VM, so only https and characters that
+	// need no escaping are allowed.
 	manifestURLRE = regexp.MustCompile(`^https://[A-Za-z0-9._~:/?#@!&=+,;%-]+$`)
 
-	// k8s 模板里安装 flannel 的那一段：
+	// The part of the k8s template that installs flannel:
 	//     {{if eq .Param.flannelVersion "latest" }}
 	//     kubectl apply -f …/latest/download/kube-flannel.yml
 	//     {{else}}
 	//     kubectl apply -f …/download/{{.Param.flannelVersion}}/kube-flannel.yml
 	//     {{end}}
 	flannelBlockRE = regexp.MustCompile(`(?m)^([ \t]*)\{\{\s*if eq \.Param\.flannelVersion "latest"\s*\}\}[ \t]*\n(?:.*\n)*?[ \t]*\{\{\s*end\s*\}\}[ \t]*\n`)
-	// param 段里 flannelVersion 的定义，连同它上面的注释行。
+	// The definition of flannelVersion in the param section, together with the comment line above
+	// it.
 	flannelParamRE = regexp.MustCompile(`(?m)^(?:[ \t]*#[^\n]*flannel[^\n]*\n)?[ \t]*flannelVersion:[^\n]*\n`)
-	// flannelVersion 的默认值。
+	// The default value of flannelVersion.
 	flannelVersionRE = regexp.MustCompile(`(?m)^[ \t]*flannelVersion:[ \t]*"?([^"\s]+)"?[ \t]*$`)
 )
 
-// Text 是给用户看的双语文案，界面按当前语言取其中一份。
+// Text is user-facing text in both languages; the UI takes the one for the current language.
 type Text struct {
 	ZH string `json:"zh"`
 	EN string `json:"en"`
 }
 
-// same 用于产品名这类不需要翻译的文案。
+// same is for text that needs no translation, such as product names.
 func same(text string) Text {
 	return Text{ZH: text, EN: text}
 }
 
-// Component 是组件目录里的一个选项。
+// Component is one option of the component catalog.
 type Component struct {
 	ID          string `json:"id"`
 	Name        Text   `json:"name"`
 	Description Text   `json:"description"`
-	// DefaultVersion 为空表示这个选项没有可调的版本号。
+	// An empty DefaultVersion means this option has no version to choose.
 	DefaultVersion string `json:"defaultVersion"`
 }
 
-// ComponentCatalog 是创建集群时可以选择的组件。
+// ComponentCatalog holds the components that can be chosen when creating a cluster.
 type ComponentCatalog struct {
 	CNI     []Component `json:"cni"`
 	CSI     []Component `json:"csi"`
 	Ingress []Component `json:"ingress"`
 }
 
-// ComponentChoice 是用户对某一类组件的选择。
+// ComponentChoice is what the user chose for one kind of component.
 type ComponentChoice struct {
 	ID string `json:"id"`
-	// Version 为空时用目录里的默认版本。
+	// An empty Version means the default version of the catalog.
 	Version string `json:"version"`
-	// Manifests 只在 ID 为 ComponentCustom 时使用：要 kubectl apply 的清单地址。
+	// Manifests is only used when ID is ComponentCustom: the manifest URLs to kubectl apply.
 	Manifests []string `json:"manifests"`
 }
 
-// ClusterComponents 是一个集群选用的全部组件。
+// ClusterComponents holds all the components chosen for a cluster.
 type ClusterComponents struct {
 	CNI     ComponentChoice `json:"cni"`
 	CSI     ComponentChoice `json:"csi"`
 	Ingress ComponentChoice `json:"ingress"`
 }
 
-// K8sComponentCatalog 返回组件目录。flannelVersion 是本机 k8s 模板默认的 flannel 版本。
+// K8sComponentCatalog returns the component catalog. flannelVersion is the default flannel
+// version of the k8s template on this machine.
 //
-// 各组件的安装方式和默认版本取自它们的官方文档（2026-12 核对）：
-// Cilium 用 cilium CLI，Calico 用 calico.yaml 清单，local-path-provisioner 用仓库里的清单，
-// Traefik 和 Envoy Gateway 官方只提供 Helm 安装。
+// How each component is installed and its default version come from its official documentation
+// (checked in 2026-12): Cilium with the cilium CLI, Calico with the calico.yaml manifest,
+// local-path-provisioner with the manifest in its repository; Traefik and Envoy Gateway are
+// officially installed with Helm only.
 func K8sComponentCatalog(flannelVersion string) ComponentCatalog {
 	none := Text{ZH: "不安装", EN: "None"}
 	custom := Component{
@@ -156,7 +160,8 @@ func K8sComponentCatalog(flannelVersion string) ComponentCatalog {
 				ID: ComponentNone, Name: none,
 				Description: Text{ZH: "不部署入口控制器", EN: "No ingress controller is deployed"},
 			},
-			// 版本号是 Helm chart 的版本（43.0.0 对应 Traefik v3.8.0）。chart 的参数结构随版本变化，所以固定版本。
+			// The version is that of the Helm chart (43.0.0 is Traefik v3.8.0). The structure of the chart
+			// values changes between versions, so the version is pinned.
 			{
 				ID: ingressTraefik, Name: same("Traefik"), DefaultVersion: "43.0.0",
 				Description: Text{
@@ -173,7 +178,8 @@ func K8sComponentCatalog(flannelVersion string) ComponentCatalog {
 	}
 }
 
-// NormalizeComponents 校验用户的选择，并把空缺补成默认值：CNI 默认 flannel，CSI 和 Ingress 默认不安装。
+// NormalizeComponents validates what the user chose and fills the gaps with defaults: flannel
+// for the CNI, nothing for CSI and Ingress.
 func NormalizeComponents(components ClusterComponents, catalog ComponentCatalog) (ClusterComponents, error) {
 	var err error
 	if components.CNI, err = normalizeChoice(ComponentCNI, components.CNI, catalog.CNI, cniFlannel); err != nil {
@@ -229,15 +235,16 @@ func normalizeChoice(kind string, choice ComponentChoice, options []Component, f
 	return choice, nil
 }
 
-// cniInstallScript 返回在控制面初始化脚本里安装 CNI 的命令（flannel 由模板自己安装，不走这里）。
-// 脚本运行时身份是 root，KUBECONFIG 已经指向 admin.conf。
+// cniInstallScript returns the commands that install the CNI in the init script of the control
+// plane (flannel is installed by the template itself and does not come through here). The
+// script runs as root with KUBECONFIG already pointing at admin.conf.
 func cniInstallScript(choice ComponentChoice) ([]string, error) {
 	switch choice.ID {
 	case cniCilium:
-		// 取自 Cilium 文档的 "Install the Cilium CLI" 一节。
+		// From the "Install the Cilium CLI" section of the Cilium documentation.
 		return []string{
-			// 初始化脚本的环境里没有 HOME，而 cilium CLI 需要它来放缓存，否则直接报错退出
-			//（实测报 "neither $XDG_CACHE_HOME nor $HOME are defined"）。
+			// The init script runs without HOME, which the cilium CLI needs for its cache; without it the
+			// CLI exits with an error (observed: "neither $XDG_CACHE_HOME nor $HOME are defined").
 			`export HOME=/root`,
 			`cd "$(mktemp -d)"`,
 			`CILIUM_CLI_VERSION=$(curl -s https://raw.githubusercontent.com/cilium/cilium-cli/main/stable.txt)`,
@@ -250,7 +257,8 @@ func cniInstallScript(choice ComponentChoice) ([]string, error) {
 			`cilium install --version ` + strings.TrimPrefix(choice.Version, "v"),
 		}, nil
 	case cniCalico:
-		// Calico 在 kubeadm 集群上会自动识别 Pod 网段，不需要改 CALICO_IPV4POOL_CIDR。
+		// On a kubeadm cluster Calico detects the Pod CIDR by itself; CALICO_IPV4POOL_CIDR does not
+		// have to be changed.
 		return []string{
 			`kubectl apply -f https://raw.githubusercontent.com/projectcalico/calico/` + choice.Version + `/manifests/calico.yaml`,
 		}, nil
@@ -269,9 +277,10 @@ func applyManifests(urls []string) []string {
 	return lines
 }
 
-// K8sControlPlaneTemplate 返回建控制面要用的模板内容。
-// CNI 是 flannel 时返回空字符串，表示直接用 Lima 自带的 k8s 模板；
-// 其他 CNI 则把模板里安装 flannel 的那一段换成所选 CNI 的安装命令。
+// K8sControlPlaneTemplate returns the template content to create the control plane from. With
+// flannel as the CNI it returns an empty string, which means the k8s template that ships with
+// Lima is used as is; for any other CNI the part of the template that installs flannel is
+// replaced with the commands that install the chosen one.
 func K8sControlPlaneTemplate(stock string, cni ComponentChoice) (string, error) {
 	if cni.ID == cniFlannel {
 		return "", nil
@@ -293,7 +302,8 @@ func K8sControlPlaneTemplate(stock string, cni ComponentChoice) (string, error) 
 	}
 	patched := stock[:match[0]] + block.String() + stock[match[1]:]
 
-	// flannelVersion 参数已经没有地方引用了；Lima 不允许模板里留着没用到的参数。
+	// Nothing refers to the flannelVersion param any more, and Lima does not allow an unused param
+	// to stay in the template.
 	patched = flannelParamRE.ReplaceAllString(patched, "")
 	if strings.Contains(patched, ".Param.flannelVersion") {
 		return "", errors.New("the k8s template still references flannelVersion after patching")
@@ -301,8 +311,9 @@ func K8sControlPlaneTemplate(stock string, cni ComponentChoice) (string, error) 
 	return patched, nil
 }
 
-// AddonInstallScript 返回在控制面上安装 CSI 或 Ingress 的脚本；选择"不安装"时返回空字符串。
-// 脚本通过 `limactl shell <控制面> sudo bash -s` 执行。
+// AddonInstallScript returns the script that installs CSI or Ingress on the control plane, or
+// an empty string when "none" is chosen. The script is run through
+// `limactl shell <control plane> sudo bash -s`.
 func AddonInstallScript(kind string, choice ComponentChoice) (string, error) {
 	var lines []string
 	switch {
@@ -313,15 +324,17 @@ func AddonInstallScript(kind string, choice ComponentChoice) (string, error) {
 	case kind == ComponentCSI && choice.ID == csiLocalPath:
 		lines = []string{
 			`kubectl apply -f https://raw.githubusercontent.com/rancher/local-path-provisioner/` + choice.Version + `/deploy/local-path-storage.yaml`,
-			// 设为默认 StorageClass，没有指定 storageClassName 的 PVC 才能自动绑定。
+			// Make it the default StorageClass; only then are PVCs without a storageClassName bound
+			// automatically.
 			`kubectl patch storageclass local-path -p '{"metadata":{"annotations":{"storageclass.kubernetes.io/is-default-class":"true"}}}'`,
 		}
 	case kind == ComponentIngress && choice.ID == ingressTraefik:
 		lines = append(ensureHelm(),
 			`helm repo add traefik https://traefik.github.io/charts`,
 			`helm repo update`,
-			// 裸集群没有 LoadBalancer，用 NodePort 暴露。chart 43 里服务类型的参数是 service.spec.type
-			//（旧版本的 service.type 会被 chart 的 schema 拒绝，实测确认）。
+			// A bare cluster has no LoadBalancer, so the service is exposed as a NodePort. In chart 43 the
+			// value for the service type is service.spec.type (the service.type of older versions is
+			// rejected by the schema of the chart; confirmed by running it).
 			`helm upgrade --install traefik traefik/traefik --version `+strings.TrimPrefix(choice.Version, "v")+` --namespace traefik --create-namespace --set service.spec.type=NodePort --wait --timeout 10m`,
 		)
 	case kind == ComponentIngress && choice.ID == ingressEnvoyGateway:
@@ -335,19 +348,22 @@ func AddonInstallScript(kind string, choice ComponentChoice) (string, error) {
 
 	header := []string{
 		"set -euo pipefail",
-		// helm 等工具需要 HOME；经 sudo 执行时一般已有，这里只在缺失时兜底。
+		// helm and similar tools need HOME. It is usually set when running through sudo; this is only
+		// a fallback for when it is missing.
 		`export HOME="${HOME:-/root}"`,
 		"export KUBECONFIG=/etc/kubernetes/admin.conf",
 	}
 	return strings.Join(append(header, lines...), "\n") + "\n", nil
 }
 
-// Traefik 和 Envoy Gateway 官方只提供 Helm 安装；虚拟机里没有 helm 时先装上。
+// Traefik and Envoy Gateway are officially installed with Helm only; helm is installed first
+// when the VM does not have it.
 func ensureHelm() []string {
 	return []string{`command -v helm >/dev/null 2>&1 || snap install helm --classic`}
 }
 
-// K8sFlannelVersion 从 k8s 模板里读出默认的 flannel 版本；读不到时返回空字符串。
+// K8sFlannelVersion reads the default flannel version from the k8s template; it returns an
+// empty string when there is none to read.
 func K8sFlannelVersion(template string) string {
 	match := flannelVersionRE.FindStringSubmatch(template)
 	if match == nil {
@@ -356,7 +372,8 @@ func K8sFlannelVersion(template string) string {
 	return match[1]
 }
 
-// ShellScript 把脚本通过标准输入交给实例里的 `sudo bash -s` 执行，返回合并后的输出。
+// ShellScript hands the script to `sudo bash -s` in the instance on standard input and returns
+// the combined output.
 func (c *Client) ShellScript(ctx context.Context, name, script string) (string, error) {
 	if err := ValidateName(name); err != nil {
 		return "", err

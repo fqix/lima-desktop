@@ -13,7 +13,8 @@ import (
 
 func TestCreateThenStart(t *testing.T) {
 	s, fake, _ := newTestService(t)
-	// Start 会先确认实例存在；假 limactl 的 list 输出里已经有它。
+	// Start checks that the instance exists first; the list output of the fake limactl already has
+	// it.
 	fake.SetList(`{"name":"dev","status":"Stopped"}` + "\n")
 
 	opts := lima.CreateOptions{Name: "dev", Template: "docker", Tuning: lima.Tuning{CPUs: 2}}
@@ -42,7 +43,7 @@ func TestCreateWithoutStart(t *testing.T) {
 	}
 }
 
-// 创建失败时不应该继续去启动，并且占用状态要清掉。
+// A failed create should not go on to start, and the busy state has to be cleared.
 func TestCreateFailureSkipsStart(t *testing.T) {
 	s, fake, _ := newTestService(t)
 	fake.Fail("FATA[0000] instance \"dev\" already exists\n")
@@ -62,7 +63,8 @@ func TestCreateFailureSkipsStart(t *testing.T) {
 func TestCloneLocksBothNames(t *testing.T) {
 	s, fake, _ := newTestService(t)
 
-	// 目标名字正被占用（例如另一个创建还没结束）时，克隆不能开始。
+	// While the target name is busy (for example another create has not finished), a clone cannot
+	// begin.
 	if err := s.beginOperation("dev-copy", opCreating); err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +116,8 @@ func TestInstanceActionCommandLines(t *testing.T) {
 	}
 }
 
-// hostPath 把 Unix 写法的绝对路径变成当前系统上的绝对路径：Windows 上的绝对路径要带盘符。
+// hostPath turns an absolute path written the Unix way into an absolute path on the current
+// system: on Windows an absolute path needs a drive letter.
 func hostPath(path string) string {
 	if runtime.GOOS == "windows" {
 		return `C:` + filepath.FromSlash(path)
@@ -202,7 +205,8 @@ func TestValidateTemplateReportsProblemsAsResult(t *testing.T) {
 		t.Errorf("ValidateTemplate = %+v, %v; want OK", ok, err)
 	}
 
-	// 模板不合法属于正常结果而不是调用失败，原因放在 Output 里给界面展示。
+	// An invalid template is a normal result and not a failed call; the reason goes into Output
+	// for the UI to show.
 	fake.Fail("FATA[0000] field `images` must be set\n")
 	bad, err := s.ValidateTemplate(ctx, lima.CreateOptions{Template: "docker"})
 	if err != nil || bad.OK || !strings.Contains(bad.Output, "field `images` must be set") {
@@ -210,12 +214,13 @@ func TestValidateTemplateReportsProblemsAsResult(t *testing.T) {
 	}
 }
 
-// 没装 socket_vmnet 时 sudoers 相关命令会失败，诊断页仍然要能显示其余信息。
+// Without socket_vmnet the sudoers commands fail; the diagnostics page still has to show the
+// rest.
 func TestDiagnosticsToleratesSudoersFailure(t *testing.T) {
 	s, fake, _ := newTestService(t)
 	fake.Fail("FATA[0000] socket_vmnet has to be installed\n")
 
-	// info 也会失败，这时整个调用才算失败。
+	// info fails as well, and only then does the whole call fail.
 	if _, err := s.Diagnostics(context.Background()); err == nil {
 		t.Error("Diagnostics should fail when `limactl info` fails")
 	}
