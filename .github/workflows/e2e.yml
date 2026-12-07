@@ -1,0 +1,118 @@
+name: E2E
+
+# End-to-end tests against real Lima VMs (internal/service/e2e_test.go and e2e_storage_test.go,
+# build tag "e2e"). They take much longer than the rest of CI, so they only run when the code
+# that drives limactl changes, and on demand.
+on:
+  push:
+    branches: [main]
+    paths:
+      - internal/**
+      - go.mod
+      - go.sum
+      - .github/workflows/e2e.yml
+  pull_request:
+    paths:
+      - internal/**
+      - go.mod
+      - go.sum
+      - .github/workflows/e2e.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  vm:
+    name: Real VMs (${{ matrix.name }})
+    # Linux only. GitHub's arm64 macOS runners cannot start VMs ("Nested-virtualization is not
+    # supported", https://docs.github.com/en/actions/reference/runners/github-hosted-runners),
+    # and the Windows build of the app is not tested against Lima at all yet. On Linux, Lima uses
+    # QEMU with KVM, so this is also the only place the app is tested with that driver.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      # One scenario failing must not hide the result of the others.
+      fail-fast: false
+      matrix:
+        include:
+          # One instance through its whole life, plus disks, networks and diagnostics.
+          - name: instances
+            tests: TestE2E(InstanceLifecycle|Resources)$
+          # A two-node Kubernetes cluster built with kubeadm.
+          - name: cluster
+            tests: TestE2ECluster$
+            k8s: "1"
+          # A two-node cluster whose volumes are kept in a host directory shared by both nodes.
+          - name: shared storage
+            tests: TestE2EClusterSharedStorage$
+            storage: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      # The same packages and the same way of making KVM usable as Lima's own setup action
+      # (github.com/lima-vm/lima-actions). Adding the user to the kvm group has no effect within a
+      # running job, hence the chown.
+      - name: Install QEMU and enable KVM
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qqy --no-install-recommends ovmf qemu-system-x86 qemu-utils
+          sudo modprobe kvm
+          sudo chown "$(whoami)" /dev/kvm
+
+      # The tests run against the Lima release that the app downloads for its users. Its version,
+      # file name and checksum are written down in one place only, internal/lima/install.go.
+      - name: Install Lima
+        id: lima
+        run: |
+          field() { sed -n "s/.*$1: \"\([^\"]*\)\".*/\1/p" | head -n 1; }
+          version=$(grep -E '^[[:space:]]*Version:' internal/lima/install.go | field Version)
+          base=$(grep -E '^[[:space:]]*BaseURL:' internal/lima/install.go | field BaseURL)
+          asset=$(grep -F '"linux/amd64":' internal/lima/install.go)
+          name=$(field Name <<<"$asset")
+          sha256=$(field SHA256 <<<"$asset")
+          if [ -z "$version" ] || [ -z "$base" ] || [ -z "$name" ] || [ -z "$sha256" ]; then
+            echo "::error::could not read the Lima release from internal/lima/install.go"
+            exit 1
+          fi
+          echo "Lima ${version}: ${name}"
+          curl -fsSL -o "${RUNNER_TEMP}/${name}" "${base}/v${version}/${name}"
+          echo "${sha256}  ${RUNNER_TEMP}/${name}" | sha256sum --check -
+          sudo tar -C /usr/local -xzf "${RUNNER_TEMP}/${name}"
+          limactl --version
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      # The VM images Lima downloads; every scenario uses the same ones.
+      - name: Cache the VM images
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/lima
+          key: lima-images-${{ steps.lima.outputs.version }}
+
+      # LIMA_E2E_KEEP leaves the instances and their logs in place for the upload step below; the
+      # runner is thrown away afterwards anyway.
+      - name: go test -tags e2e
+        env:
+          LIMA_E2E_K8S: ${{ matrix.k8s }}
+          LIMA_E2E_K8S_STORAGE: ${{ matrix.storage }}
+          LIMA_E2E_KEEP: "1"
+        run: go test -tags e2e -run '${{ matrix.tests }}' -v -timeout 60m ./internal/service/
+
+      # What the host agent and the VM consoles logged, when a test failed. Only the logs: the
+      # lima.yaml of a worker holds the join token of its cluster.
+      - name: Upload the Lima logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: lima-logs-${{ matrix.name }}
+          path: /tmp/lde2e-*/*/*.log
+          if-no-files-found: ignore
+          retention-days: 14
