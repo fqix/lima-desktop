@@ -118,6 +118,8 @@ This produces `bin/lima-desktop.app`, signed ad hoc. Open it directly or move it
 1. Open the app. The sidebar footer shows the `limactl` it found; if none is found, the instance page offers to download Lima and explains how to install it yourself.
 2. **Instances → New instance** walks through template, resources, mounts and network, then creates and optionally starts the VM. Progress and logs are shown while it boots.
 3. **Kubernetes → New cluster** creates a control plane and any number of workers. Nodes are named `<cluster>-cp` and `<cluster>-worker-N`. When the cluster is up, **Connect** shows the exported kubeconfig and the commands to use it.
+
+   Storage is local-path-provisioner by default. Each node keeps its volumes on its own disk, so a volume can only be used on the node it was created on. If you give the wizard a host directory, every node mounts that directory instead and the volumes are shared: any node can read and write them (`ReadWriteMany`), and the data stays on your machine when the cluster is deleted. A shared directory does not keep file ownership (`chown` has no effect), so it is not for programs such as PostgreSQL that insist on owning their data directory. This option has only been tested on macOS so far.
 4. Change the language from **Language** at the bottom of the sidebar.
 
 Things worth knowing:

@@ -22,6 +22,12 @@ export interface Component {
      * An empty DefaultVersion means this option has no version to choose.
      */
     "defaultVersion": string;
+
+    /**
+     * DefaultDataDir is where the component keeps its volumes on a node by default. It is only set
+     * for components whose data directory can be chosen (see ComponentChoice.DataDir).
+     */
+    "defaultDataDir": string;
 }
 
 /**
@@ -48,6 +54,25 @@ export interface ComponentChoice {
      * Manifests is only used when ID is ComponentCustom: the manifest URLs to kubectl apply.
      */
     "manifests": string[] | null;
+
+    /**
+     * DataDir and HostDir are only used by local-path-provisioner.
+     * 
+     * DataDir is the directory on the nodes that volumes are kept in; empty means
+     * LocalPathDefaultDir.
+     * 
+     * HostDir, when not empty, is a directory on the host that every node mounts writable at
+     * DataDir. Volumes are then kept on the host, shared by all nodes: they can be used from any
+     * node (ReadWriteMany included) and outlive the cluster. When empty, each node keeps its
+     * volumes on its own disk and a volume can only be used on the node it was created on.
+     * 
+     * Tested on macOS (vz, virtiofs) with Lima 2.3.0 by TestE2EClusterSharedStorage: pods on two
+     * nodes read each other's files, also when not running as root. File ownership is not kept on
+     * such a mount: every file shows as 0:0 in the guest and chown succeeds without changing
+     * anything, so workloads that insist on owning their data directory do not work on it.
+     */
+    "dataDir": string;
+    "hostDir": string;
 }
 
 /**

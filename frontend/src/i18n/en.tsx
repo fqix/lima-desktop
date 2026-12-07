@@ -628,8 +628,21 @@ export const en: Messages = {
     manifestsRequired: (label) => `${label}: enter at least one manifest URL`,
     manifestInvalid: (label, url) => `${label}: a manifest URL must be an https link without spaces or quotes (${url})`,
     versionInvalid: (label, example) => `${label}: the version is not valid, e.g. ${example}`,
-    localPathDir: (dir) =>
-      `Data directory: ${dir} on each node's own disk, created on demand; no host directory has to be mounted. A volume stays on its node and is gone when the node is deleted.`,
+    dataDir: 'Data directory on the nodes',
+    dataDirHint: 'Volumes are kept in this directory on a node, which is created on demand. Leave it empty for the default.',
+    hostDir: 'Host directory (optional)',
+    hostDirPlaceholder: 'Empty: each node keeps the data on its own disk',
+    hostDirLocal:
+      'Without one, a volume exists only on the node it was created on: a pod that moves to another node cannot read it, several nodes cannot read and write it at the same time (no ReadWriteMany), and the data is gone when the node is deleted.',
+    hostDirShared:
+      'Every node mounts this directory writable at the data directory, so the volumes are kept on this machine: any node can read and write them (ReadWriteMany works), and the data stays when the cluster is deleted. The directory is created if it does not exist.',
+    hostDirCaveat:
+      'Note: the mounted directory does not keep file ownership, and chown has no effect. Programs that insist on owning their data directory (PostgreSQL, for example) do not belong here; leave this empty to use a directory local to each node. So far this option has only been tested on macOS.',
+    dataDirInvalid: (label) =>
+      `${label}: the data directory has to be an absolute path made of letters, digits and . _ -, and not a system directory`,
+    hostDirInvalid: (label) => `${label}: the host directory has to be an absolute path`,
+    storageDirs: (dataDir, hostDir) =>
+      hostDir ? `data directory ${dataDir}, mounted from ${hostDir} on this machine (shared by all nodes)` : `data directory ${dataDir} (local to each node)`,
     customManifests: (urls) => `Custom manifests: ${urls}`,
     component: 'Component',
     version: 'Version',

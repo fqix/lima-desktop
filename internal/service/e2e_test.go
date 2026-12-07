@@ -19,6 +19,8 @@
 //	LIMA_E2E_KEEP=1                keep the instances and LIMA_HOME after the tests, for debugging
 //	LIMA_E2E_K8S=1                 also run the Kubernetes cluster test (about 15 to 25 minutes; use -timeout 60m)
 //	LIMA_E2E_K8S_WORKERS           number of workers in the cluster test, 1 by default
+//	LIMA_E2E_K8S_STORAGE=1         also run the shared storage test: a two-node cluster with its volumes in a host directory
+//	LIMA_E2E_K8S_STORAGE_DATA_DIR  data directory on the nodes in the shared storage test; the default of local-path when unset
 //	LIMA_E2E_K8S_IMAGE_REPOSITORY  core image repository for the cluster test (image mirror); the official one by default
 package service
 
@@ -515,6 +517,27 @@ func TestE2EResources(t *testing.T) {
 	done()
 }
 
+// waitClusterIdle waits for the background operation of a cluster to end and prints the phase
+// changes meanwhile. It returns the cluster, and false when its record is gone.
+func waitClusterIdle(t *testing.T, clusters *ClusterService, name string, timeout time.Duration) (Cluster, bool) {
+	t.Helper()
+	var last string
+	var cluster Cluster
+	var exists bool
+	eventually(t, timeout, "cluster "+name+" to become idle", func() (bool, string) {
+		cluster, exists = clusters.get(name)
+		if !exists {
+			return true, ""
+		}
+		if state := cluster.Phase + " › " + cluster.Step; state != last && cluster.Phase != "" {
+			t.Logf("⏳ %s", state)
+			last = state
+		}
+		return cluster.Phase == "", last
+	})
+	return cluster, exists
+}
+
 // TestE2ECluster creates a real multi-node cluster with kubeadm, reaches the apiserver from
 // the host to confirm the nodes are ready, then deletes the whole cluster.
 func TestE2ECluster(t *testing.T) {
@@ -537,24 +560,9 @@ func TestE2ECluster(t *testing.T) {
 	t.Cleanup(func() { _ = clusters.ServiceShutdown() })
 
 	const name = "e2e"
-	// waitIdle waits for the background operation to end and prints the phase changes meanwhile.
 	waitIdle := func(timeout time.Duration) (Cluster, bool) {
 		t.Helper()
-		var last string
-		var cluster Cluster
-		var exists bool
-		eventually(t, timeout, "cluster "+name+" to become idle", func() (bool, string) {
-			cluster, exists = clusters.get(name)
-			if !exists {
-				return true, ""
-			}
-			if state := cluster.Phase + " › " + cluster.Step; state != last && cluster.Phase != "" {
-				t.Logf("⏳ %s", state)
-				last = state
-			}
-			return cluster.Phase == "", last
-		})
-		return cluster, exists
+		return waitClusterIdle(t, clusters, name, timeout)
 	}
 
 	done := step(t, fmt.Sprintf("create the cluster (1 control plane + %d workers)", workers))

@@ -744,7 +744,7 @@ func TestCreateClusterWithSelectedComponents(t *testing.T) {
 	// What gets recorded is the choice with the default versions filled in.
 	want := lima.ClusterComponents{
 		CNI:     lima.ComponentChoice{ID: "calico", Version: "v3.33.1"},
-		CSI:     lima.ComponentChoice{ID: "local-path", Version: "v0.0.38"},
+		CSI:     lima.ComponentChoice{ID: "local-path", Version: "v0.0.38", DataDir: lima.LocalPathDefaultDir},
 		Ingress: lima.ComponentChoice{ID: "custom", Manifests: []string{"https://example.com/ingress.yaml"}},
 	}
 	if !reflect.DeepEqual(cluster.Components, want) {

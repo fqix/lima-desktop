@@ -18,7 +18,8 @@ export interface Cluster {
     "workerSize": NodeSize;
 
     /**
-     * Components records the components chosen at creation, for display only.
+     * Components records the components chosen at creation. They are shown in the UI, and the
+     * storage directories of the CSI choice are needed again for every node created later.
      */
     "components": lima$0.ClusterComponents;
 

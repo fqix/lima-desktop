@@ -31,6 +31,7 @@ import {
   type RegistryMirror,
   type ValidateResult,
 } from '@/lib/api'
+import { PathInput } from '@/components/path-input'
 import { notifyError, run } from '@/lib/feedback'
 import { errorMessage } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -72,10 +73,20 @@ type Kind = 'cni' | 'csi' | 'ingress'
 // tables.
 const KINDS: Kind[] = ['cni', 'csi', 'ingress']
 
-// Where local-path-provisioner keeps its volumes: the default in the local-path-config ConfigMap of
-// the official manifest, which applies to every node.
 const LOCAL_PATH = 'local-path'
-const LOCAL_PATH_DIR = '/opt/local-path-provisioner'
+
+// Same as the validation of the storage directories in the backend (internal/lima/k8s_storage.go):
+// a data directory is an absolute path of plain segments, outside the system directories and not
+// one of the directories that hold other things as well; a host directory is an absolute path.
+const DATA_DIR_PATTERN = /^(?:\/[A-Za-z0-9._-]+)+$/
+const SYSTEM_DIRS = [
+  ...['/bin', '/boot', '/dev', '/etc', '/lib', '/lib32', '/lib64', '/proc', '/root', '/run', '/sbin', '/sys', '/usr'],
+  ...['/opt/cni', '/opt/containerd'],
+  ...['/var/lib/cni', '/var/lib/containerd', '/var/lib/docker', '/var/lib/etcd', '/var/lib/kubelet'],
+  ...['/var/log', '/var/run'],
+]
+const SHARED_DIRS = ['/home', '/media', '/mnt', '/opt', '/srv', '/tmp', '/var', '/var/lib']
+const HOST_DIR_PATTERN = /^(?:\/|[A-Za-z]:[\\/])./
 
 interface SizeText {
   cpus: string
@@ -89,7 +100,12 @@ interface ChoiceText {
   id: string
   version: string
   manifests: string
+  // Only used by components that keep volumes in a directory (the option has a defaultDataDir).
+  dataDir: string
+  hostDir: string
 }
+
+const NO_CHOICE_TEXT = { version: '', manifests: '', dataDir: '', hostDir: '' }
 
 interface Props {
   existingClusters: string[]
@@ -119,11 +135,11 @@ export function CreateClusterWizard({ existingClusters, existingInstances, onClo
 
   const [catalog, setCatalog] = useState<ComponentCatalog | null>(null)
   const [choices, setChoices] = useState<Record<Kind, ChoiceText>>({
-    cni: { id: 'flannel', version: '', manifests: '' },
+    cni: { id: 'flannel', ...NO_CHOICE_TEXT },
     // local-path by default: it needs no mount and gives the cluster a default StorageClass, so PVCs
     // work out of the box.
-    csi: { id: LOCAL_PATH, version: '', manifests: '' },
-    ingress: { id: 'none', version: '', manifests: '' },
+    csi: { id: LOCAL_PATH, ...NO_CHOICE_TEXT },
+    ingress: { id: 'none', ...NO_CHOICE_TEXT },
   })
 
   // Image mirrors: the core image repository (official / a preset / custom), and per-registry
@@ -162,11 +178,11 @@ export function CreateClusterWizard({ existingClusters, existingInstances, onClo
 
   const components: ClusterComponents = useMemo(
     () => ({
-      cni: toChoice(choices.cni),
-      csi: toChoice(choices.csi),
-      ingress: toChoice(choices.ingress),
+      cni: toChoice(choices.cni, optionsOf(catalog, 'cni')),
+      csi: toChoice(choices.csi, optionsOf(catalog, 'csi')),
+      ingress: toChoice(choices.ingress, optionsOf(catalog, 'ingress')),
     }),
-    [choices],
+    [choices, catalog],
   )
   const parsedMirrors = useMemo(
     () => parseMirrors(m, repositoryChoice, customRepository, registryMirrors),
@@ -599,12 +615,26 @@ function optionsOf(catalog: ComponentCatalog | null, kind: Kind): Component[] {
   return catalog?.[kind] ?? []
 }
 
-function toChoice(choice: ChoiceText): ComponentChoice {
+function toChoice(choice: ChoiceText, options: Component[]): ComponentChoice {
+  // The directories stay in the wizard when the user switches to another component and back, but
+  // are only sent for a component that has them.
+  const storage = Boolean(options.find((item) => item.id === choice.id)?.defaultDataDir)
   return {
     id: choice.id,
     version: choice.version.trim(),
     manifests: choice.id === CUSTOM ? splitLines(choice.manifests) : [],
+    dataDir: storage ? choice.dataDir.trim() : '',
+    hostDir: storage ? choice.hostDir.trim() : '',
   }
+}
+
+function dataDirValid(dir: string): boolean {
+  return (
+    DATA_DIR_PATTERN.test(dir) &&
+    !dir.split('/').some((segment) => segment === '.' || segment === '..') &&
+    !SYSTEM_DIRS.some((system) => dir === system || dir.startsWith(`${system}/`)) &&
+    !SHARED_DIRS.includes(dir)
+  )
 }
 
 function choiceProblem(m: Messages, label: string, choice: ChoiceText, options: Component[]): string | null {
@@ -620,6 +650,14 @@ function choiceProblem(m: Messages, label: string, choice: ChoiceText, options: 
   const option = options.find((item) => item.id === choice.id)
   if (option?.defaultVersion && choice.version.trim() && !VERSION_PATTERN.test(choice.version.trim())) {
     return w.versionInvalid(label, option.defaultVersion)
+  }
+  if (option?.defaultDataDir) {
+    if (choice.dataDir.trim() && !dataDirValid(choice.dataDir.trim())) {
+      return w.dataDirInvalid(label)
+    }
+    if (choice.hostDir.trim() && !HOST_DIR_PATTERN.test(choice.hostDir.trim())) {
+      return w.hostDirInvalid(label)
+    }
   }
   return null
 }
@@ -644,7 +682,11 @@ function describeChoice(m: Messages, choice: ChoiceText, options: Component[]): 
     return m.clusterWizard.customManifests(splitLines(choice.manifests).join(m.common.listSeparator))
   }
   const version = choice.version.trim() || option?.defaultVersion
-  return `${option ? m.common.localized(option.name) : choice.id}${version ? ` ${version}` : ''}`
+  const name = `${option ? m.common.localized(option.name) : choice.id}${version ? ` ${version}` : ''}`
+  if (!option?.defaultDataDir) {
+    return name
+  }
+  return `${name} · ${m.clusterWizard.storageDirs(choice.dataDir.trim() || option.defaultDataDir, choice.hostDir.trim())}`
 }
 
 interface ComponentFieldProps {
@@ -669,7 +711,7 @@ function ComponentField({ kind, title, hint, options, value, onChange }: Compone
       <div className="grid grid-cols-[1fr_10rem] gap-3">
         <div className="grid gap-2">
           <Label htmlFor={`component-${kind}`}>{m.clusterWizard.component}</Label>
-          <Select value={value.id} onValueChange={(id) => onChange({ id, version: '', manifests: value.manifests })}>
+          <Select value={value.id} onValueChange={(id) => onChange({ ...value, id, version: '' })}>
             <SelectTrigger id={`component-${kind}`} className="w-full">
               <SelectValue />
             </SelectTrigger>
@@ -696,8 +738,38 @@ function ComponentField({ kind, title, hint, options, value, onChange }: Compone
         )}
       </div>
       {option && <p className="text-xs text-muted-foreground">{m.common.localized(option.description)}</p>}
-      {kind === 'csi' && value.id === LOCAL_PATH && (
-        <p className="text-xs text-muted-foreground">{m.clusterWizard.localPathDir(LOCAL_PATH_DIR)}</p>
+      {option?.defaultDataDir && (
+        <>
+          <div className="grid gap-2">
+            <Label htmlFor={`component-${kind}-data-dir`}>{m.clusterWizard.dataDir}</Label>
+            <Input
+              id={`component-${kind}-data-dir`}
+              className="font-mono text-xs"
+              placeholder={option.defaultDataDir}
+              autoComplete="off"
+              spellCheck={false}
+              value={value.dataDir}
+              onChange={(event) => onChange({ ...value, dataDir: event.target.value })}
+            />
+            <p className="text-xs text-muted-foreground">{m.clusterWizard.dataDirHint}</p>
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor={`component-${kind}-host-dir`}>{m.clusterWizard.hostDir}</Label>
+            <PathInput
+              id={`component-${kind}-host-dir`}
+              directory
+              placeholder={m.clusterWizard.hostDirPlaceholder}
+              dialogTitle={m.clusterWizard.hostDir}
+              value={value.hostDir}
+              onChange={(hostDir) => onChange({ ...value, hostDir })}
+            />
+            {/* What the choice means for the volumes: it decides whether they can be shared between nodes. */}
+            <p className="text-xs text-muted-foreground">
+              {value.hostDir.trim() ? m.clusterWizard.hostDirShared : m.clusterWizard.hostDirLocal}
+            </p>
+            {value.hostDir.trim() && <p className="text-xs text-muted-foreground">{m.clusterWizard.hostDirCaveat}</p>}
+          </div>
+        </>
       )}
       {value.id === CUSTOM && (
         <div className="grid gap-2">

@@ -666,8 +666,20 @@ export const zh = {
     manifestsRequired: (label: string) => `${label}：请填写至少一个清单地址`,
     manifestInvalid: (label: string, url: string) => `${label}：清单地址必须是 https 链接，且不能含空格或引号（${url}）`,
     versionInvalid: (label: string, example: string) => `${label}：版本号的写法不对，例如 ${example}`,
-    localPathDir: (dir: string) =>
-      `数据目录：每个节点自己磁盘上的 ${dir}，用到时自动创建，不需要挂载宿主机目录。卷跟着节点走，节点删除后数据随之删除。`,
+    dataDir: '节点上的数据目录',
+    dataDirHint: '卷存放在节点的这个目录下，用到时自动创建。留空使用默认目录。',
+    hostDir: '宿主机目录（可选）',
+    hostDirPlaceholder: '留空：数据放在各节点自己的磁盘里',
+    hostDirLocal:
+      '不填时，每个卷只存在于创建它的那个节点上：Pod 换到别的节点就读不到，也不能被多个节点同时读写（不支持 ReadWriteMany）；删除节点时数据一并删除。',
+    hostDirShared:
+      '所有节点都会把这个目录以可写方式挂载到数据目录，卷的数据放在本机上：任何节点都能读写（支持 ReadWriteMany），删除集群后数据仍然保留。目录不存在时会自动创建。',
+    hostDirCaveat:
+      '注意：挂载进来的目录不保留文件属主，chown 不生效。要求数据目录归自己所有的程序（例如 PostgreSQL）不适合放在这里，请留空使用节点本地的目录。这个选项目前只在 macOS 上实测过。',
+    dataDirInvalid: (label: string) => `${label}：数据目录必须是绝对路径，只能包含字母、数字和 . _ -，并且不能是系统目录`,
+    hostDirInvalid: (label: string) => `${label}：宿主机目录必须是绝对路径`,
+    storageDirs: (dataDir: string, hostDir: string) =>
+      hostDir ? `数据目录 ${dataDir}，挂载自本机的 ${hostDir}（所有节点共享）` : `数据目录 ${dataDir}（各节点本地）`,
     customManifests: (urls: string) => `自定义清单：${urls}`,
     component: '组件',
     version: '版本',

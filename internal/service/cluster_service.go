@@ -147,7 +147,8 @@ type Cluster struct {
 	APIPort      int      `json:"apiPort"`
 	Release      string   `json:"release"`
 	WorkerSize   NodeSize `json:"workerSize"`
-	// Components records the components chosen at creation, for display only.
+	// Components records the components chosen at creation. They are shown in the UI, and the
+	// storage directories of the CSI choice are needed again for every node created later.
 	Components lima.ClusterComponents `json:"components"`
 	// Mirrors records the image mirror settings used at creation, for display only.
 	Mirrors lima.ImageMirrors `json:"mirrors"`
@@ -487,7 +488,7 @@ func (c *ClusterService) Create(opts ClusterOptions) error {
 			CPUs: opts.ControlPlane.CPUs, MemoryGiB: opts.ControlPlane.MemoryGiB, DiskGiB: opts.ControlPlane.DiskGiB,
 			TemplateYAML: controlPlaneTemplate, FlannelVersion: flannelVersion,
 		}
-		if err := c.createNode(ctx, node); err != nil {
+		if err := c.createNode(ctx, node, components.CSI); err != nil {
 			return err
 		}
 		// The CNI was installed together with the control plane; CSI and Ingress are installed once
@@ -653,7 +654,7 @@ func (c *ClusterService) resume(ctx context.Context, cluster Cluster, work resum
 			CPUs: cluster.Pending.ControlPlane.CPUs, MemoryGiB: cluster.Pending.ControlPlane.MemoryGiB, DiskGiB: cluster.Pending.ControlPlane.DiskGiB,
 			TemplateYAML: cluster.Pending.ControlPlaneTemplate, FlannelVersion: cluster.Pending.FlannelVersion,
 		}
-		if err := c.createNode(ctx, node); err != nil {
+		if err := c.createNode(ctx, node, cluster.Components.CSI); err != nil {
 			return err
 		}
 	case work.startControlPlane:
@@ -1027,11 +1028,24 @@ func (c *ClusterService) joinWorkers(ctx context.Context, name string, names, fr
 				cl.Workers = append(cl.Workers, worker)
 			}
 		})
-		return c.createNode(ctx, node)
+		return c.createNode(ctx, node, cluster.Components.CSI)
 	})
 }
 
-func (c *ClusterService) createNode(ctx context.Context, node lima.K8sNodeOptions) error {
+// createNode creates and starts a node. csi is the storage component of the cluster: when it
+// keeps its volumes in a host directory, every node, workers added later included, has to mount
+// that directory.
+func (c *ClusterService) createNode(ctx context.Context, node lima.K8sNodeOptions, csi lima.ComponentChoice) error {
+	mounts, err := lima.StorageMounts(csi)
+	if err != nil {
+		return err
+	}
+	node.Mounts = mounts
+	for _, mount := range node.Mounts {
+		if err := os.MkdirAll(mount.HostPath, 0o755); err != nil {
+			return fmt.Errorf("create the host directory for volumes: %w", err)
+		}
+	}
 	opts, err := lima.K8sNodeCreateOptions(node)
 	if err != nil {
 		return err
