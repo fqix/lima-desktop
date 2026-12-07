@@ -58,12 +58,19 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # The tests are in the package of the app's services, which links against Wails; on Linux
+      # that needs GTK 4 and WebKitGTK 6.0 at compile time (cgo, located through pkg-config), as in
+      # the CI workflow.
+      - name: Install the build dependencies of the app
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qqy --no-install-recommends build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
+
       # The same packages and the same way of making KVM usable as Lima's own setup action
       # (github.com/lima-vm/lima-actions). Adding the user to the kvm group has no effect within a
       # running job, hence the chown.
       - name: Install QEMU and enable KVM
         run: |
-          sudo apt-get update -qq
           sudo apt-get install -qqy --no-install-recommends ovmf qemu-system-x86 qemu-utils
           sudo modprobe kvm
           sudo chown "$(whoami)" /dev/kvm
