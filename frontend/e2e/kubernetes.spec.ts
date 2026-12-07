@@ -41,7 +41,7 @@ test('向导创建带镜像加速的多节点集群', async ({ page }) => {
   // The storage directories: by default the data stays on each node's own disk, and the wizard
   // says what that means. A system directory is not accepted as the data directory.
   const dataDir = wizard.getByLabel('节点上的数据目录')
-  await expect(dataDir).toHaveAttribute('placeholder', '/opt/local-path-provisioner')
+  await expect(dataDir).toHaveAttribute('placeholder', '/mnt/local-path')
   await expect(wizard.getByText(/不支持 ReadWriteMany/)).toBeVisible()
   await dataDir.fill('/etc/volumes')
   await expect(wizard.getByText('存储：数据目录必须是绝对路径，只能包含字母、数字和 . _ -，并且不能是系统目录')).toBeVisible()

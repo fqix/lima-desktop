@@ -11,9 +11,15 @@ import (
 	"strings"
 )
 
-// LocalPathDefaultDir is where local-path-provisioner keeps its volumes on a node unless told
-// otherwise: the default in the local-path-config ConfigMap of the official manifest.
-const LocalPathDefaultDir = "/opt/local-path-provisioner"
+// LocalPathDefaultDir is where local-path-provisioner keeps its volumes on a node unless the
+// user chooses another directory.
+const LocalPathDefaultDir = "/mnt/local-path"
+
+// localPathManifestDir is the directory in the local-path-config ConfigMap of the official
+// manifest. It was the default before the directory could be chosen, so a cluster record
+// without a data directory means this one, and it is the one directory that needs no change to
+// the ConfigMap.
+const localPathManifestDir = "/opt/local-path-provisioner"
 
 // Names used by the official local-path-provisioner manifest.
 const (
@@ -144,7 +150,7 @@ func StorageMounts(csi ComponentChoice) ([]NodeMount, error) {
 	}
 	dataDir := csi.DataDir
 	if dataDir == "" {
-		dataDir = LocalPathDefaultDir
+		dataDir = localPathManifestDir
 	}
 	if err := validateNodeDir(dataDir); err != nil {
 		return nil, err
@@ -167,7 +173,7 @@ func StorageMounts(csi ComponentChoice) ([]NodeMount, error) {
 func localPathConfig(choice ComponentChoice) (string, error) {
 	dataDir := choice.DataDir
 	if dataDir == "" {
-		dataDir = LocalPathDefaultDir
+		dataDir = localPathManifestDir
 	}
 	// The directory goes into a script that runs as root; a cluster record read back from disk is
 	// not trusted to hold a valid one.
@@ -178,7 +184,7 @@ func localPathConfig(choice ComponentChoice) (string, error) {
 	switch {
 	case choice.HostDir != "":
 		config = map[string]any{"nodePathMap": []any{}, "sharedFileSystemPath": dataDir}
-	case dataDir != LocalPathDefaultDir:
+	case dataDir != localPathManifestDir:
 		config = map[string]any{"nodePathMap": []any{
 			map[string]any{"node": "DEFAULT_PATH_FOR_NON_LISTED_NODES", "paths": []string{dataDir}},
 		}}

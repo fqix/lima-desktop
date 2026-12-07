@@ -90,14 +90,22 @@ func TestLocalPathInstallScript(t *testing.T) {
 		choice ComponentChoice
 		want   string
 	}{
-		// Neither directory changed: the manifest is used as it is, as before.
+		// The default of the app is not the directory of the manifest, so the ConfigMap is changed.
 		"defaults": {
 			ComponentChoice{ID: "local-path", Version: "v0.0.38", DataDir: LocalPathDefaultDir},
-			apply + makeDefault,
+			apply +
+				`kubectl -n local-path-storage patch configmap local-path-config --type merge -p '{"data":{"config.json":"{\"nodePathMap\":[{\"node\":\"DEFAULT_PATH_FOR_NON_LISTED_NODES\",\"paths\":[\"/mnt/local-path\"]}]}"}}'` + "\n" +
+				restart + makeDefault,
 		},
-		// A record from before the directories existed has none; that is the default too.
+		// A record from before the directories existed has none: its volumes are where the manifest
+		// puts them, and the manifest is used as it is.
 		"old record": {
 			ComponentChoice{ID: "local-path", Version: "v0.0.38"},
+			apply + makeDefault,
+		},
+		// The directory of the manifest, chosen explicitly, needs no change either.
+		"manifest directory": {
+			ComponentChoice{ID: "local-path", Version: "v0.0.38", DataDir: "/opt/local-path-provisioner"},
 			apply + makeDefault,
 		},
 		// Another directory on each node's own disk: still one volume per node.
@@ -112,7 +120,7 @@ func TestLocalPathInstallScript(t *testing.T) {
 		"host directory": {
 			ComponentChoice{ID: "local-path", Version: "v0.0.38", DataDir: LocalPathDefaultDir, HostDir: absHostDir("data")},
 			apply +
-				`kubectl -n local-path-storage patch configmap local-path-config --type merge -p '{"data":{"config.json":"{\"nodePathMap\":[],\"sharedFileSystemPath\":\"/opt/local-path-provisioner\"}"}}'` + "\n" +
+				`kubectl -n local-path-storage patch configmap local-path-config --type merge -p '{"data":{"config.json":"{\"nodePathMap\":[],\"sharedFileSystemPath\":\"/mnt/local-path\"}"}}'` + "\n" +
 				restart + makeDefault,
 		},
 	} {
@@ -150,7 +158,7 @@ func TestStorageMounts(t *testing.T) {
 	}{
 		"no host directory":   {ComponentChoice{ID: "local-path", DataDir: "/data/volumes"}, nil},
 		"host directory":      {ComponentChoice{ID: "local-path", DataDir: "/data/volumes", HostDir: host}, []NodeMount{{HostPath: host, GuestPath: "/data/volumes"}}},
-		"default data dir":    {ComponentChoice{ID: "local-path", HostDir: host}, []NodeMount{{HostPath: host, GuestPath: LocalPathDefaultDir}}},
+		"old record":          {ComponentChoice{ID: "local-path", HostDir: host}, []NodeMount{{HostPath: host, GuestPath: "/opt/local-path-provisioner"}}},
 		"not local-path":      {ComponentChoice{ID: "custom", HostDir: host}, nil},
 		"no storage selected": {ComponentChoice{ID: "none"}, nil},
 	} {
@@ -163,8 +171,8 @@ func TestStorageMounts(t *testing.T) {
 func TestK8sNodeCreateOptionsWithMounts(t *testing.T) {
 	// The path is written as a JSON string: quotes and backslashes are escaped, everything else,
 	// spaces and & included, stays as it is.
-	mounts := []NodeMount{{HostPath: `/Users/me/k8s "data" & more`, GuestPath: "/opt/local-path-provisioner"}}
-	mountSet := `--set=.mounts += [{"location": "/Users/me/k8s \"data\" & more", "mountPoint": "/opt/local-path-provisioner", "writable": true}]`
+	mounts := []NodeMount{{HostPath: `/Users/me/k8s "data" & more`, GuestPath: "/mnt/local-path"}}
+	mountSet := `--set=.mounts += [{"location": "/Users/me/k8s \"data\" & more", "mountPoint": "/mnt/local-path", "writable": true}]`
 
 	controlPlane, err := K8sNodeCreateOptions(K8sNodeOptions{Name: "dev-cp", APIPort: 16443, Mounts: mounts})
 	if err != nil {

@@ -92,8 +92,9 @@ type ComponentChoice struct {
 	Manifests []string `json:"manifests"`
 	// DataDir and HostDir are only used by local-path-provisioner.
 	//
-	// DataDir is the directory on the nodes that volumes are kept in; empty means
-	// LocalPathDefaultDir.
+	// DataDir is the directory on the nodes that volumes are kept in. NormalizeComponents fills in
+	// LocalPathDefaultDir for a new cluster; in the record of a cluster created before the
+	// directory could be chosen it is empty, which means the directory of the official manifest.
 	//
 	// HostDir, when not empty, is a directory on the host that every node mounts writable at
 	// DataDir. Volumes are then kept on the host, shared by all nodes: they can be used from any

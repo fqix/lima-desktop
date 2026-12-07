@@ -573,7 +573,9 @@ func TestE2ECluster(t *testing.T) {
 		APIPort:      port,
 		ControlPlane: NodeSize{CPUs: 2, MemoryGiB: 4, DiskGiB: 20},
 		Worker:       NodeSize{CPUs: 2, MemoryGiB: 2, DiskGiB: 20},
-		Mirrors:      lima.ImageMirrors{Repository: os.Getenv("LIMA_E2E_K8S_IMAGE_REPOSITORY")},
+		// What the wizard selects by default: local-path with its volumes on each node's own disk.
+		Components: lima.ClusterComponents{CSI: lima.ComponentChoice{ID: "local-path"}},
+		Mirrors:    lima.ImageMirrors{Repository: os.Getenv("LIMA_E2E_K8S_IMAGE_REPOSITORY")},
 	})
 	if err != nil {
 		t.Fatalf("Create: %v", err)
@@ -622,6 +624,40 @@ func TestE2ECluster(t *testing.T) {
 	t.Logf("kubectl get nodes -o wide:\n%s", nodes)
 	done()
 
+	done = step(t, "a volume in the default data directory of local-path")
+	// The pod goes to a worker when there is one, so that the volume is not on the node the check
+	// is run from.
+	target := cluster.ControlPlane
+	if len(cluster.Workers) > 0 {
+		target = cluster.Workers[len(cluster.Workers)-1]
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	out, err := e.svc.client.ShellScript(checkCtx, cluster.ControlPlane, strings.ReplaceAll(localStorageScript, "@NODE@", "lima-"+target))
+	cancel()
+	t.Logf("storage check output:\n%s", out)
+	if err != nil {
+		t.Fatalf("storage check: %v", err)
+	}
+	for _, want := range []string{
+		// The data directory of the app replaced the one of the manifest.
+		fmt.Sprintf(`CONFIG={"nodePathMap":[{"node":"DEFAULT_PATH_FOR_NON_LISTED_NODES","paths":[%q]}]}`, lima.LocalPathDefaultDir),
+		"POD_READS=written-to-a-node-local-volume",
+		// The volume is tied to the node the pod ran on.
+		"PV_NODE=lima-" + target,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("storage check output lacks %q", want)
+		}
+	}
+	// The file is on the disk of that node, below the data directory.
+	nodeCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	onNode, err := e.svc.client.ShellScript(nodeCtx, target, "cat "+lima.LocalPathDefaultDir+"/*/node-local.txt\n")
+	cancel()
+	if err != nil || strings.TrimSpace(onNode) != "written-to-a-node-local-volume" {
+		t.Errorf("the volume on %s: %q, %v; want the file the pod wrote under %s", target, onNode, err, lima.LocalPathDefaultDir)
+	}
+	done()
+
 	done = step(t, "delete the cluster")
 	if err := clusters.Delete(name); err != nil {
 		t.Fatalf("Delete: %v", err)
@@ -641,6 +677,56 @@ func TestE2ECluster(t *testing.T) {
 	}
 	done()
 }
+
+// localStorageScript runs on the control plane through `sudo bash -s`, after @NODE@ is replaced
+// with the name of the node the pod has to run on. It creates a volume of the default
+// StorageClass and has a pod write to it.
+const localStorageScript = `set -euo pipefail
+export KUBECONFIG=/etc/kubernetes/admin.conf
+
+echo "CONFIG=$(kubectl -n local-path-storage get configmap local-path-config -o jsonpath='{.data.config\.json}')"
+
+kubectl apply -f - <<'MANIFEST'
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: node-local
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 16Mi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: on-node
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: @NODE@
+  restartPolicy: Never
+  containers:
+  - name: main
+    image: busybox:1.36
+    command: [sh, -c, "echo written-to-a-node-local-volume > /data/node-local.txt && sleep 3600"]
+    volumeMounts:
+    - name: data
+      mountPath: /data
+  volumes:
+  - name: data
+    persistentVolumeClaim:
+      claimName: node-local
+MANIFEST
+
+if ! kubectl wait --for=condition=Ready pod/on-node --timeout=10m; then
+  kubectl get pvc,pv,pods -o wide || true
+  kubectl describe pvc/node-local pod/on-node | tail -60 || true
+  exit 1
+fi
+
+echo "POD_READS=$(kubectl exec on-node -- cat /data/node-local.txt)"
+echo "PV_NODE=$(kubectl get pv -o jsonpath='{.items[0].spec.nodeAffinity.required.nodeSelectorTerms[0].matchExpressions[0].values[0]}')"
+`
 
 var kubeconfigFieldRE = regexp.MustCompile(`(?m)^\s*(certificate-authority-data|client-certificate-data|client-key-data):\s*(\S+)\s*$`)
 
