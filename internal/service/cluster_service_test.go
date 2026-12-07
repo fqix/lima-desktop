@@ -1044,3 +1044,98 @@ func TestCreateClusterMirrorsKeepFlannelVersionOverride(t *testing.T) {
 		t.Errorf("first call = %q, want %q", calls, want)
 	}
 }
+
+// deletingLimactl returns a fake limactl whose list is the content of list.json and whose
+// `delete --force NAME` really removes NAME from that list. Deleting an instance whose name is
+// in failAfterDelete exits with an error after the instance is gone, the way limactl does when
+// stopping the network daemon fails; deleting one in refuse fails without deleting anything.
+func deletingLimactl(t *testing.T, list, failAfterDelete, refuse string) (bin string, calls func() []string) {
+	t.Helper()
+	dir := t.TempDir()
+	script := `#!/bin/sh
+dir=$(dirname "$0")
+[ "$1" = "--tty=false" ] && shift
+case "$1" in
+  --version) echo "limactl version 9.9.9"; exit 0 ;;
+  list) cat "$dir/list.json"; exit 0 ;;
+esac
+echo "$*" >> "$dir/calls.log"
+if [ "$1" = "delete" ]; then
+  for name in "$@"; do :; done
+  case " ` + refuse + ` " in *" $name "*)
+    echo 'level=fatal msg="instance is protected"' >&2; exit 1 ;;
+  esac
+  # Workers are deleted in parallel; take turns editing the list.
+  until mkdir "$dir/lock" 2>/dev/null; do sleep 0.01; done
+  grep -v "\"name\":\"$name\"" "$dir/list.json" > "$dir/list.tmp"; mv "$dir/list.tmp" "$dir/list.json"
+  rmdir "$dir/lock"
+  case " ` + failAfterDelete + ` " in *" $name "*)
+    echo 'level=fatal msg="failed to stop usernet user-v2: Get \"http://lima/services/dhcp/leases\": EOF"' >&2; exit 1 ;;
+  esac
+fi
+`
+	if err := os.WriteFile(filepath.Join(dir, "list.json"), []byte(list), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bin = filepath.Join(dir, "limactl")
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return bin, func() []string {
+		data, err := os.ReadFile(filepath.Join(dir, "calls.log"))
+		if err != nil {
+			return nil
+		}
+		return strings.Split(strings.TrimRight(string(data), "\n"), "\n")
+	}
+}
+
+// limactl can report an error although it deleted the instance. The cluster is deleted all the
+// same, and the control plane is deleted after the workers, never together with them.
+func TestDeleteClusterToleratesErrorAfterInstanceIsGone(t *testing.T) {
+	c, inst, _, _ := newTestClusters(t)
+	bin, calls := deletingLimactl(t, listJSON("dev-cp", "dev-worker-1", "dev-worker-2"), "dev-cp dev-worker-2", "")
+	inst.client = lima.NewClientWithBinary(bin)
+	seedCluster(t, c, Cluster{Name: "dev", ControlPlane: "dev-cp", Workers: []string{"dev-worker-1", "dev-worker-2"}, APIPort: 16443})
+
+	if err := c.Delete("dev"); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	waitIdle(t, c, "dev")
+	if len(c.List()) != 0 {
+		t.Errorf("cluster record still present: %+v", c.List())
+	}
+	var deleted []string
+	for _, call := range calls() {
+		if name, ok := strings.CutPrefix(call, "delete --force "); ok {
+			deleted = append(deleted, name)
+		}
+	}
+	if len(deleted) != 3 || deleted[2] != "dev-cp" {
+		t.Errorf("deleted in order %q; want both workers, then dev-cp", deleted)
+	}
+}
+
+// A delete that fails with the instance still there is a failure: the record stays, with the
+// reason, so that the user can try again.
+func TestDeleteClusterReportsInstanceThatIsStillThere(t *testing.T) {
+	c, inst, _, _ := newTestClusters(t)
+	bin, calls := deletingLimactl(t, listJSON("dev-cp", "dev-worker-1"), "", "dev-worker-1")
+	inst.client = lima.NewClientWithBinary(bin)
+	seedCluster(t, c, Cluster{Name: "dev", ControlPlane: "dev-cp", Workers: []string{"dev-worker-1"}, APIPort: 16443})
+
+	if err := c.Delete("dev"); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	cluster := waitIdle(t, c, "dev")
+	if !strings.Contains(cluster.Error, "instance is protected") {
+		t.Errorf("cluster error = %q; want the reason limactl gave", cluster.Error)
+	}
+	if len(c.List()) != 1 {
+		t.Errorf("cluster record was removed although an instance is left: %+v", c.List())
+	}
+	// The control plane is deleted all the same; only the node that failed is left.
+	if got := strings.Join(calls(), "\n"); !strings.Contains(got, "delete --force dev-cp") {
+		t.Errorf("the control plane was not deleted after a worker failed:\n%s", got)
+	}
+}
