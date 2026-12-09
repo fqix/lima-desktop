@@ -370,8 +370,7 @@ export interface Progress {
 }
 
 /**
- * Settings are the user's preferences, kept in settings.json in the configuration directory of
- * the app.
+ * Settings are the user's preferences, kept in settings.json in the directory of the app.
  */
 export interface Settings {
     /**

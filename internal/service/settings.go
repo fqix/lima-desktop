@@ -15,8 +15,7 @@ import (
 
 const settingsFileName = "settings.json"
 
-// Settings are the user's preferences, kept in settings.json in the configuration directory of
-// the app.
+// Settings are the user's preferences, kept in settings.json in the directory of the app.
 type Settings struct {
 	// LimactlPath is the limactl to use. Empty means the app finds one itself: in PATH, in the
 	// usual install locations, then the copy it downloaded.
@@ -66,7 +65,9 @@ func saveSettings(path string, settings Settings) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	// The directory is the one of the app, which also holds the kubeconfigs: when it has to be
+	// created here, it is for the current user only as well.
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), settingsFileName+".*.tmp")
@@ -84,16 +85,16 @@ func saveSettings(path string, settings Settings) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// configureSettings loads the settings from the configuration directory of the app. Without a
-// readable file the defaults apply; the reason is logged and the app starts all the same.
+// configureSettings loads the settings from the directory of the app. Without a readable file
+// the defaults apply; the reason is logged and the app starts all the same.
 func (s *InstanceService) configureSettings() {
 	s.settings = defaultSettings()
-	dir, err := os.UserConfigDir()
+	dir, err := appDir()
 	if err != nil {
 		log.Printf("locate the settings file: %v", err)
 		return
 	}
-	s.settingsPath = filepath.Join(dir, "lima-desktop", settingsFileName)
+	s.settingsPath = filepath.Join(dir, settingsFileName)
 	settings, err := loadSettings(s.settingsPath)
 	if err != nil {
 		log.Printf("load settings: %v", err)

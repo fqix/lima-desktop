@@ -248,11 +248,11 @@ func (c *ClusterService) clusterOf(instance string) string {
 
 // ServiceStartup is called by Wails when the app starts; it loads the saved clusters.
 func (c *ClusterService) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
-	dir, err := os.UserConfigDir()
+	dir, err := appDir()
 	if err != nil {
-		return fmt.Errorf("locate config directory: %w", err)
+		return fmt.Errorf("locate the directory of the app: %w", err)
 	}
-	c.init(ctx, filepath.Join(dir, "lima-desktop"))
+	c.init(ctx, dir)
 	return nil
 }
 
@@ -268,8 +268,8 @@ func (c *ClusterService) ServiceShutdown() error {
 
 func (c *ClusterService) init(ctx context.Context, dir string) {
 	c.ctx, c.cancel = context.WithCancel(ctx)
-	c.path = filepath.Join(dir, "clusters.json")
-	c.kubeconfigDir = filepath.Join(dir, "kubeconfigs")
+	c.path = filepath.Join(dir, clustersFileName)
+	c.kubeconfigDir = filepath.Join(dir, kubeconfigsDirName)
 	if err := c.load(); err != nil {
 		log.Printf("load clusters: %v", err)
 	}
@@ -1123,8 +1123,8 @@ func (c *ClusterService) Forget(name string) error {
 }
 
 // Kubeconfig writes the kubeconfig of a cluster (with the port changed to the API port on the
-// host) to the configuration directory of the app, and returns where the file is, the API
-// address and the content.
+// host) to the directory of the app, and returns where the file is, the API address and the
+// content.
 func (c *ClusterService) Kubeconfig(ctx context.Context, name string) (KubeconfigInfo, error) {
 	cluster, ok := c.get(name)
 	if !ok {
@@ -1539,7 +1539,7 @@ func (c *ClusterService) saveLocked() error {
 		return fmt.Errorf("encode clusters: %w", err)
 	}
 	if err := os.MkdirAll(filepath.Dir(c.path), 0o700); err != nil {
-		return fmt.Errorf("create config directory: %w", err)
+		return fmt.Errorf("create the directory of the app: %w", err)
 	}
 	tmp := c.path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {

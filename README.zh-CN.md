@@ -124,7 +124,7 @@ cd lima-desktop && wails3 package
 
 几点说明：
 
-- 应用自己的数据在 `~/Library/Application Support/lima-desktop/`：`clusters.json` 记录哪些实例组成了哪个集群，`kubeconfigs/` 存放导出的 kubeconfig。kubeconfig 里有集群管理员的证书，只有当前用户可读。
+- 应用自己的文件放在 Lima 主目录下的 `_desktop/` 里（`~/.lima/_desktop/`；设置了 `LIMA_HOME` 时是 `$LIMA_HOME/_desktop/`）：`settings.json` 是设置，`clusters.json` 记录哪些实例组成了哪个集群，`kubeconfigs/` 存放导出的 kubeconfig。kubeconfig 里有集群管理员的证书，只有当前用户可读。Lima 会忽略名字以 `_` 开头的目录，所以它不会被当成实例。0.4.0 及更早的版本把这些文件放在系统的配置目录里（macOS 是 `~/Library/Application Support/lima-desktop/`，Linux 是 `~/.config/lima-desktop/`，Windows 是 `%AppData%\lima-desktop\`），这些旧文件会原样留在那里，新版本不再读取。从这些版本升级后，应用会以默认设置启动，集群列表是空的，实例本身不受影响。想保留设置和集群记录，先退出应用，再把 `settings.json` 和 `clusters.json` 拷到新目录。导出的 kubeconfig 会在下次打开 **连接** 时写到新路径：如果你把 `KUBECONFIG` 设成了旧路径，需要改一下。
 - 集群拥有登记为它节点的那些实例：删除集群会把它们全部删掉；集群存在期间，其他实例不能使用这些名字。
 - 重置集群会删掉它的全部实例，再按原来的设置（版本、节点数量和规格、组件、API 端口）用同样的名字重新创建：集群里的数据全部丢失，集群的证书也会更换：应用导出的 kubeconfig 文件会自动更新，复制到别处的内容需要重新导出。挂载自宿主机目录的卷数据不会被清理。
 - `limactl` 的报错按英文原文显示，方便搜索。

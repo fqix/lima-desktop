@@ -102,6 +102,9 @@ const child = spawn(binary, [], {
     HOME: home,
     XDG_CONFIG_HOME: path.join(home, '.config'),
     XDG_DATA_HOME: path.join(home, '.local', 'share'),
+    // The settings are written to _desktop in the Lima home; a development machine may have set
+    // its own.
+    LIMA_HOME: path.join(home, '.lima'),
     // The downloaded fake limactl writes its state here.
     FAKE_LIMA_ROOT: lima,
     // The check for new versions must not reach github.com from a test. The file server answers

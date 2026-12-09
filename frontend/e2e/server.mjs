@@ -50,10 +50,12 @@ const child = spawn(binary, [], {
     ...process.env,
     // The app looks for limactl in PATH; the fake one is put in front.
     PATH: `${path.join(here, 'fake')}${path.delimiter}${process.env.PATH ?? ''}`,
-    // The cluster records and exported kubeconfigs are written to the configuration directory
-    // under HOME; the real one must not be touched.
+    // The settings, the cluster records and the exported kubeconfigs are written to _desktop in
+    // the Lima home; the real one must not be touched. LIMA_HOME is set here because a
+    // development machine may have its own.
     HOME: home,
     XDG_CONFIG_HOME: path.join(home, '.config'),
+    LIMA_HOME: path.join(home, '.lima'),
     FAKE_LIMA_ROOT: lima,
     LIMA_DESKTOP_UPDATE_BASE_URL: `http://127.0.0.1:${updatePort}`,
     WAILS_SERVER_PORT: port,

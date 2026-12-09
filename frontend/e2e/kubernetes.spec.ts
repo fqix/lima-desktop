@@ -153,7 +153,8 @@ test('连接对话框给出 kubeconfig 和 API 地址', async ({ page }) => {
   const dialog = page.getByRole('dialog', { name: `连接集群 ${CLUSTER}` })
   // The port in the kubeconfig has been changed from 6443 to the API port on the host.
   await expect(dialog.getByText(`https://127.0.0.1:${API_PORT}`).first()).toBeVisible()
-  await expect(dialog.getByText(new RegExp(`kubeconfigs/${CLUSTER}\\.yaml`)).first()).toBeVisible()
+  // The file is in the directory of the app inside the Lima home.
+  await expect(dialog.getByText(new RegExp(`\\.lima/_desktop/kubeconfigs/${CLUSTER}\\.yaml`)).first()).toBeVisible()
   await expect(dialog).not.toContainText('127.0.0.1:6443')
   await dialog.getByRole('button', { name: '关闭' }).first().click()
   await expect(dialog).toBeHidden()

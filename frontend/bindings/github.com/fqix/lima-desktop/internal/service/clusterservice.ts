@@ -61,8 +61,8 @@ export function Forget(name: string): $CancellablePromise<void> {
 
 /**
  * Kubeconfig writes the kubeconfig of a cluster (with the port changed to the API port on the
- * host) to the configuration directory of the app, and returns where the file is, the API
- * address and the content.
+ * host) to the directory of the app, and returns where the file is, the API address and the
+ * content.
  */
 export function Kubeconfig(name: string): $CancellablePromise<$models.KubeconfigInfo> {
     return $Call.ByID(1880691361, name);
