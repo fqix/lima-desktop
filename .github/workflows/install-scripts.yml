@@ -68,9 +68,15 @@ jobs:
         run: |
           case "$RUNNER_OS-$FORMAT" in
             macOS-*)
-              test -x /Applications/lima-desktop.app/Contents/MacOS/lima-desktop
-              codesign --verify --deep --strict /Applications/lima-desktop.app
-              /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" /Applications/lima-desktop.app/Contents/Info.plist
+              # The script installs the latest release. Releases up to 0.2.0 have the app bundle
+              # under its old name, lima-desktop.app.
+              app="/Applications/Lima Desktop.app"
+              if [ ! -d "$app" ]; then
+                app=/Applications/lima-desktop.app
+              fi
+              test -x "$app/Contents/MacOS/lima-desktop"
+              codesign --verify --deep --strict "$app"
+              /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$app/Contents/Info.plist"
               ;;
             Linux-deb)
               dpkg -s lima-desktop | grep -E '^(Status|Version|Architecture):'

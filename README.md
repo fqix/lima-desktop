@@ -65,7 +65,7 @@ irm https://raw.githubusercontent.com/fqix/lima-desktop/main/scripts/install.ps1
 
 The scripts download the package for your platform from the latest release, check it against `SHA256SUMS` and install it:
 
-- **macOS** – the app is copied to `/Applications`. Installed this way, macOS does not block the first launch.
+- **macOS** – the app is copied to `/Applications` as `Lima Desktop.app`. Installed this way, macOS does not block the first launch.
 - **Linux** – the `.deb`, `.rpm` or `.pkg.tar.zst` is installed with `apt-get`, `dnf` / `yum` / `zypper` or `pacman`, which asks for `sudo`. On other distributions the AppImage is put into `~/.local/bin`.
 - **Windows** – the installer runs silently; Windows asks for administrator rights.
 
@@ -92,7 +92,7 @@ To install by hand instead, take a package from the [releases page](https://gith
 The macOS builds are signed ad hoc and not notarized, so macOS blocks the first launch. Allow it under **System Settings → Privacy & Security**, or remove the quarantine attribute after copying the app to `/Applications`:
 
 ```bash
-xattr -dr com.apple.quarantine /Applications/lima-desktop.app
+xattr -dr com.apple.quarantine "/Applications/Lima Desktop.app"
 ```
 
 ### Build from source
@@ -111,7 +111,7 @@ git clone https://github.com/fqix/lima-desktop.git
 cd lima-desktop && wails3 package
 ```
 
-This produces `bin/lima-desktop.app`, signed ad hoc. Open it directly or move it to `/Applications`.
+This produces `bin/Lima Desktop.app`, signed ad hoc. Open it directly or move it to `/Applications`.
 
 ## Usage
 

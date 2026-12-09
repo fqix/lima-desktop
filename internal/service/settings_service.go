@@ -73,11 +73,10 @@ type SettingsService struct {
 	http    *http.Client
 	baseURL string
 	now     func() time.Time
-	// How the running copy of the app can be replaced, and the functions that do it and that end
-	// the app; tests replace all of them.
+	// The platform the app runs on, and the functions that replace the running copy of the app,
+	// start the new one and end this one; tests replace all of them.
 	goos, goarch string
-	installation appInstallation
-	apply        func(ctx context.Context, installation appInstallation, file string) error
+	apply        func(ctx context.Context, installation appInstallation, file string) (appInstallation, error)
 	relaunch     func(installation appInstallation) error
 	quit         func()
 
@@ -89,6 +88,9 @@ type SettingsService struct {
 	lastError string
 	// limaVersion is the version of the limactl in use as it was last read; see refreshLimaVersion.
 	limaVersion string
+	// installation says how the running copy of the app can be replaced. Installing an update
+	// can move the app, which changes it.
+	installation appInstallation
 	// update is the state of installing a new version of the app; updateCancel cancels its
 	// download and is nil when none is in progress.
 	update       AppUpdate
@@ -253,9 +255,9 @@ func (s *SettingsService) status() UpdateStatus {
 	state := s.inst.currentSettings().Updates
 	s.mu.Lock()
 	status := UpdateStatus{Checking: s.checking, Error: s.lastError, AppUpdate: s.update}
+	status.AppUpdate.Method, status.AppUpdate.Reason = s.installation.Method, s.installation.Reason
 	limaVersion := s.limaVersion
 	s.mu.Unlock()
-	status.AppUpdate.Method, status.AppUpdate.Reason = s.installation.Method, s.installation.Reason
 	if !state.CheckedAt.IsZero() {
 		checkedAt := state.CheckedAt
 		status.CheckedAt = &checkedAt

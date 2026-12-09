@@ -5,19 +5,26 @@
 #
 # The script downloads the package for this platform, checks it against the SHA256SUMS file of
 # the release and installs it:
-#   macOS  the app is copied to /Applications
+#   macOS  the app is copied to /Applications as "Lima Desktop.app"
 #   Linux  the .deb, .rpm or .pkg.tar.zst is installed with the system package manager (this
 #          asks for sudo); without one of those, the AppImage is put into ~/.local/bin
 #
 # Environment variables:
-#   LIMA_DESKTOP_VERSION  release to install, e.g. v0.1.0 (default: the latest release)
-#   LIMA_DESKTOP_FORMAT   Linux: deb, rpm, pkg or appimage (default: by the package manager found)
-#   LIMA_DESKTOP_APP_DIR  macOS: directory to put the app into (default: /Applications)
-#   LIMA_DESKTOP_BIN_DIR  Linux, AppImage only: directory to put it into (default: ~/.local/bin)
+#   LIMA_DESKTOP_VERSION   release to install, e.g. v0.1.0 (default: the latest release)
+#   LIMA_DESKTOP_BASE_URL  what to download from in place of https://github.com, e.g. a mirror
+#   LIMA_DESKTOP_FORMAT    Linux: deb, rpm, pkg or appimage (default: by the package manager found)
+#   LIMA_DESKTOP_APP_DIR   macOS: directory to put the app into (default: /Applications)
+#   LIMA_DESKTOP_BIN_DIR   Linux, AppImage only: directory to put it into (default: ~/.local/bin)
 set -eu
 
 REPO="fqix/lima-desktop"
 APP_NAME="lima-desktop"
+# The macOS app bundle. Up to version 0.2.0 it was called after the executable.
+APP_BUNDLE="Lima Desktop.app"
+OLD_APP_BUNDLE="$APP_NAME.app"
+# Where the releases are: <GITHUB>/<REPO>/releases/...
+GITHUB=${LIMA_DESKTOP_BASE_URL:-https://github.com}
+GITHUB=${GITHUB%/}
 
 say() {
   printf '%s\n' "$*"
@@ -43,8 +50,8 @@ resolve_tag() {
   fi
   # /releases/latest redirects to /releases/tag/<tag>. Reading the redirect needs no API token
   # and is not subject to the API rate limit.
-  url=$(curl -fsSL -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest") ||
-    fail "could not reach github.com to find the latest release"
+  url=$(curl -fsSL -o /dev/null -w '%{url_effective}' "$GITHUB/$REPO/releases/latest") ||
+    fail "could not reach $GITHUB to find the latest release"
   tag=${url##*/}
   case "$tag" in
     v[0-9]*) say "$tag" ;;
@@ -89,7 +96,6 @@ install_macos() {
     mkdir -p "$dest_dir" || fail "could not create $dest_dir"
   fi
   [ -w "$dest_dir" ] || fail "$dest_dir is not writable; set LIMA_DESKTOP_APP_DIR, for example to \$HOME/Applications"
-  dest="$dest_dir/$APP_NAME.app"
 
   package="$APP_NAME-$version-macos-$arch.dmg"
   fetch "$package"
@@ -101,19 +107,31 @@ install_macos() {
   hdiutil attach -nobrowse -readonly -mountpoint "$mount_point" "$tmp/$package" > /dev/null 2>&1 ||
     fail "could not open $package"
   mounted=1
-  [ -d "$mount_point/$APP_NAME.app" ] || fail "$package does not contain $APP_NAME.app"
+  # The app is installed under the name it has in the disk image, and a copy under the other
+  # name is removed at the end: two apps with the same identifier next to each other would leave
+  # it to chance which one opens.
+  if [ -d "$mount_point/$APP_BUNDLE" ]; then
+    bundle=$APP_BUNDLE
+    other=$OLD_APP_BUNDLE
+  elif [ -d "$mount_point/$OLD_APP_BUNDLE" ]; then
+    bundle=$OLD_APP_BUNDLE
+    other=$APP_BUNDLE
+  else
+    fail "$package does not contain $APP_BUNDLE"
+  fi
+  dest="$dest_dir/$bundle"
 
   # Copy next to the destination first and swap at the end, so that a failed copy does not
   # leave a half-installed app behind.
-  staging="$dest_dir/.$APP_NAME.app.installing"
+  staging="$dest_dir/.$bundle.installing"
   rm -rf "$staging"
-  ditto "$mount_point/$APP_NAME.app" "$staging" || fail "could not copy the app to $dest_dir"
+  ditto "$mount_point/$bundle" "$staging" || fail "could not copy the app to $dest_dir"
   # The builds are signed ad hoc and not notarized, so a quarantined copy would be blocked on
   # first launch. curl normally does not set the attribute; clear it in case something did.
   xattr -dr com.apple.quarantine "$staging" 2> /dev/null || true
   # Move the old app aside rather than deleting it first: if the script is interrupted, either
   # the old or the new app is in place, and the old one is put back if the swap fails.
-  old="$dest_dir/.$APP_NAME.app.old"
+  old="$dest_dir/.$bundle.old"
   rm -rf "$old"
   if [ -e "$dest" ]; then
     say "Replacing the existing $dest"
@@ -126,6 +144,10 @@ install_macos() {
     fail "could not move the app to $dest"
   fi
   rm -rf "$old"
+  if [ -e "$dest_dir/$other" ]; then
+    say "Removing $dest_dir/$other, which this copy replaces"
+    rm -rf "$dest_dir/$other"
+  fi
 
   say ""
   say "Lima Desktop $version is installed in $dest"
@@ -255,7 +277,7 @@ main() {
 
   tag=$(resolve_tag)
   version=${tag#v}
-  base_url="https://github.com/$REPO/releases/download/$tag"
+  base_url="$GITHUB/$REPO/releases/download/$tag"
 
   tmp=$(mktemp -d)
   mounted=0

@@ -28,23 +28,32 @@ func TestDetectInstallation(t *testing.T) {
 		want              appInstallation
 	}{
 		"macOS, installed": {
+			"darwin", "arm64", "/Applications/Lima Desktop.app/Contents/MacOS/lima-desktop", nil,
+			appInstallation{Method: updateMethodDMG, Target: "/Applications/Lima Desktop.app"},
+		},
+		// Up to version 0.2.0 the bundle was called after the executable.
+		"macOS, installed under the old name": {
 			"darwin", "arm64", "/Applications/lima-desktop.app/Contents/MacOS/lima-desktop", nil,
 			appInstallation{Method: updateMethodDMG, Target: "/Applications/lima-desktop.app"},
 		},
+		"macOS, another app's bundle": {
+			"darwin", "arm64", "/Applications/Something Else.app/Contents/MacOS/lima-desktop", nil,
+			appInstallation{Method: updateMethodManual, Reason: updateReasonDevelopment},
+		},
 		"macOS, in the user's Applications": {
-			"darwin", "amd64", "/Users/me/Applications/lima-desktop.app/Contents/MacOS/lima-desktop", nil,
-			appInstallation{Method: updateMethodDMG, Target: "/Users/me/Applications/lima-desktop.app"},
+			"darwin", "amd64", "/Users/me/Applications/Lima Desktop.app/Contents/MacOS/lima-desktop", nil,
+			appInstallation{Method: updateMethodDMG, Target: "/Users/me/Applications/Lima Desktop.app"},
 		},
 		"macOS, wails3 dev": {
 			"darwin", "arm64", "/src/lima-desktop/bin/lima-desktop.dev.app/Contents/MacOS/lima-desktop", nil,
 			appInstallation{Method: updateMethodManual, Reason: updateReasonDevelopment},
 		},
 		"macOS, opened from the Downloads folder": {
-			"darwin", "arm64", "/private/var/folders/ab/T/AppTranslocation/1234-ABCD/d/lima-desktop.app/Contents/MacOS/lima-desktop", nil,
+			"darwin", "arm64", "/private/var/folders/ab/T/AppTranslocation/1234-ABCD/d/Lima Desktop.app/Contents/MacOS/lima-desktop", nil,
 			appInstallation{Method: updateMethodManual, Reason: updateReasonNotInstalled},
 		},
 		"macOS, opened from the disk image": {
-			"darwin", "arm64", "/Volumes/Lima Desktop/lima-desktop.app/Contents/MacOS/lima-desktop", nil,
+			"darwin", "arm64", "/Volumes/Lima Desktop/Lima Desktop.app/Contents/MacOS/lima-desktop", nil,
 			appInstallation{Method: updateMethodManual, Reason: updateReasonNotInstalled},
 		},
 		"macOS, bare binary": {
@@ -171,7 +180,7 @@ func TestInstallAppUpdate(t *testing.T) {
 	// as hdiutil go by the extension.
 	var installedFrom string
 	apply := s.apply
-	s.apply = func(ctx context.Context, installation appInstallation, file string) error {
+	s.apply = func(ctx context.Context, installation appInstallation, file string) (appInstallation, error) {
 		installedFrom = filepath.Base(file)
 		return apply(ctx, installation, file)
 	}
@@ -212,7 +221,10 @@ func TestInstallAppUpdateFailures(t *testing.T) {
 		server := updateRelease(t, "0.2.0", tt.files, tt.sums, nil)
 		s.http, s.baseURL = server.Client(), server.URL
 		applied := false
-		s.apply = func(context.Context, appInstallation, string) error { applied = true; return nil }
+		s.apply = func(_ context.Context, installation appInstallation, _ string) (appInstallation, error) {
+			applied = true
+			return installation, nil
+		}
 
 		err := s.InstallAppUpdate()
 		if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
@@ -325,6 +337,35 @@ func TestRestartApp(t *testing.T) {
 	}
 }
 
+// Installing can move the app: a copy from before the bundle was renamed ends up under the new
+// name. The restart then starts it from where it is now.
+func TestRestartAfterTheAppMoved(t *testing.T) {
+	s, _ := newTestUpdater(t)
+	server := updateRelease(t, "0.2.0", map[string]string{testAppImage: "new version"}, nil, nil)
+	s.http, s.baseURL = server.Client(), server.URL
+	const moved = "/Applications/Lima Desktop.app"
+	s.apply = func(_ context.Context, installation appInstallation, _ string) (appInstallation, error) {
+		installation.Target = moved
+		return installation, nil
+	}
+	var relaunched string
+	s.relaunch = func(installation appInstallation) error {
+		relaunched = installation.Target
+		return nil
+	}
+	s.quit = func() {}
+
+	if err := s.InstallAppUpdate(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RestartApp(); err != nil {
+		t.Fatal(err)
+	}
+	if relaunched != moved {
+		t.Errorf("restarted %q, want the app where it was installed, %q", relaunched, moved)
+	}
+}
+
 // The real thing on macOS: a disk image with a new bundle replaces an installed one.
 func TestInstallFromDMG(t *testing.T) {
 	if runtime.GOOS != "darwin" {
@@ -343,13 +384,19 @@ func TestInstallFromDMG(t *testing.T) {
 		}
 		return bundle
 	}
+	// Building an image takes a few seconds, so each distinct one is built once.
+	images := map[string]string{}
 	makeDMG := func(bundleName string) string {
+		if dmg, ok := images[bundleName]; ok {
+			return dmg
+		}
 		source := t.TempDir()
 		makeBundle(source, bundleName, "new version")
 		dmg := filepath.Join(t.TempDir(), "update.dmg")
 		if out, err := exec.Command("hdiutil", "create", "-srcfolder", source, "-volname", "Lima Desktop", "-format", "UDZO", dmg).CombinedOutput(); err != nil {
 			t.Skipf("cannot create a disk image here: %v: %s", err, out)
 		}
+		images[bundleName] = dmg
 		return dmg
 	}
 	installed := func(bundle string) string {
@@ -361,26 +408,62 @@ func TestInstallFromDMG(t *testing.T) {
 	}
 	ctx := context.Background()
 
+	// names lists what is in a directory, hidden leftovers included.
+	names := func(dir string) string {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var list []string
+		for _, entry := range entries {
+			list = append(list, entry.Name())
+		}
+		return strings.Join(list, ", ")
+	}
+
+	// The usual case: the image has the app under the name it is installed under.
 	apps := t.TempDir()
 	bundle := makeBundle(apps, appBundleName, "old version")
-	if err := installFromDMG(ctx, makeDMG(appBundleName), bundle); err != nil {
+	got, err := installFromDMG(ctx, makeDMG(appBundleName), bundle)
+	if err != nil {
 		t.Fatalf("installFromDMG: %v", err)
 	}
-	if got := installed(bundle); got != "new version" {
-		t.Errorf("installed app = %q", got)
+	if got != bundle || installed(bundle) != "new version" {
+		t.Errorf("installed at %q with %q; want the new version at %q", got, installed(got), bundle)
 	}
-	if entries, _ := os.ReadDir(apps); len(entries) != 1 {
-		t.Errorf("left next to the app: %v", entries)
+	if left := names(apps); left != appBundleName {
+		t.Errorf("in the directory of the app: %s", left)
 	}
 
 	// An image without the app changes nothing.
-	if err := installFromDMG(ctx, makeDMG("something-else.app"), bundle); err == nil {
+	if _, err := installFromDMG(ctx, makeDMG("something-else.app"), bundle); err == nil {
 		t.Error("an image without the app was accepted")
 	}
-	if got := installed(bundle); got != "new version" {
-		t.Errorf("the app changed to %q after a failed install", got)
+	if installed(bundle) != "new version" || names(apps) != appBundleName {
+		t.Errorf("after a failed install: %q in %s", installed(bundle), names(apps))
 	}
-	if entries, _ := os.ReadDir(apps); len(entries) != 1 {
-		t.Errorf("left next to the app after a failure: %v", entries)
+
+	// A copy from before the bundle was renamed updates itself: the app arrives under the new
+	// name, and the copy under the old name is gone, so that only one app is left to open.
+	apps = t.TempDir()
+	renamed := filepath.Join(apps, appBundleName)
+	oldBundle := makeBundle(apps, oldAppBundleName, "old version")
+	got, err = installFromDMG(ctx, makeDMG(appBundleName), oldBundle)
+	if err != nil {
+		t.Fatalf("installFromDMG over the old name: %v", err)
+	}
+	if got != renamed || installed(renamed) != "new version" {
+		t.Errorf("installed at %q with %q; want the new version at %q", got, installed(got), renamed)
+	}
+	if left := names(apps); left != appBundleName {
+		t.Errorf("in the directory of the app after the rename: %s", left)
+	}
+
+	// An image of an older release still has the old name; it is installed under that name.
+	apps = t.TempDir()
+	oldBundle = makeBundle(apps, oldAppBundleName, "old version")
+	got, err = installFromDMG(ctx, makeDMG(oldAppBundleName), oldBundle)
+	if err != nil || got != oldBundle || installed(oldBundle) != "new version" || names(apps) != oldAppBundleName {
+		t.Errorf("old name over old name: %q, %v, %q in %s", got, err, installed(oldBundle), names(apps))
 	}
 }

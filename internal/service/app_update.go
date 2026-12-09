@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -54,9 +56,12 @@ const (
 )
 
 const (
-	appBundleName  = "lima-desktop.app"
-	checksumsName  = "SHA256SUMS"
-	maxChecksumLen = 1 << 20
+	// The macOS app bundle, and the name it had up to version 0.2.0. Finder shows the name of the
+	// bundle, so it is the name of the app and not that of the executable.
+	appBundleName    = "Lima Desktop.app"
+	oldAppBundleName = "lima-desktop.app"
+	checksumsName    = "SHA256SUMS"
+	maxChecksumLen   = 1 << 20
 	// Progress is pushed to the frontend at most this often while downloading.
 	updateProgressInterval = 100 * time.Millisecond
 )
@@ -88,7 +93,7 @@ func detectInstallation(goos, goarch, exe string, getenv func(string) string) ap
 		m := bundleExecutableRE.FindStringSubmatch(filepath.ToSlash(exe))
 		// `wails3 dev` and `wails3 build` produce bundles of their own; replacing one of those with
 		// a release would only confuse the next build.
-		if m == nil || strings.HasSuffix(m[1], ".dev.app") || filepath.Base(m[1]) != appBundleName {
+		if m == nil || strings.HasSuffix(m[1], ".dev.app") || !isAppBundleName(filepath.Base(m[1])) {
 			return manual(updateReasonDevelopment)
 		}
 		// An app that was opened without being moved out of the Downloads folder or the disk image
@@ -121,6 +126,11 @@ func detectInstallation(goos, goarch, exe string, getenv func(string) string) ap
 	default:
 		return manual(updateReasonPlatform)
 	}
+}
+
+// isAppBundleName reports whether name is what the macOS app bundle is or was called.
+func isAppBundleName(name string) bool {
+	return name == appBundleName || name == oldAppBundleName
 }
 
 // updateAssetName returns the name of the release file that method installs, as the release
@@ -196,10 +206,11 @@ func (s *SettingsService) InstallAppUpdate() error {
 	if latest == "" || s.version == "" || lima.CompareVersions(s.version, latest) >= 0 {
 		return errors.New("no newer version of the app is known; check for updates first")
 	}
-	if s.installation.Method == updateMethodManual {
+	installation := s.currentInstallation()
+	if installation.Method == updateMethodManual {
 		return errors.New("this copy of the app cannot replace itself; install the new version by hand")
 	}
-	name := updateAssetName(latest, s.goos, s.goarch, s.installation.Method)
+	name := updateAssetName(latest, s.goos, s.goarch, installation.Method)
 
 	s.mu.Lock()
 	if s.update.Phase == updatePhaseDownloading || s.update.Phase == updatePhaseInstalling {
@@ -279,7 +290,23 @@ func (s *SettingsService) installAppUpdate(ctx context.Context, version, name st
 	s.emitStatus()
 	// From here on a cancellation is ignored: stopping halfway through replacing the app would
 	// be worse than finishing.
-	return s.apply(context.WithoutCancel(ctx), s.installation, file)
+	installation, err := s.apply(context.WithoutCancel(ctx), s.currentInstallation(), file)
+	if err != nil {
+		return err
+	}
+	// The app may be somewhere else now: the bundle was renamed after 0.2.0, and an update from
+	// that version installs it under the new name. A restart has to start it from there.
+	s.mu.Lock()
+	s.installation = installation
+	s.mu.Unlock()
+	return nil
+}
+
+// currentInstallation returns how the running copy of the app can be replaced.
+func (s *SettingsService) currentInstallation() appInstallation {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.installation
 }
 
 // CancelAppUpdate cancels the download of an update; it does nothing when none is in progress,
@@ -310,78 +337,111 @@ func (s *SettingsService) RestartApp() error {
 	if s.inst.busy() {
 		return errors.New("an operation is in progress; wait for it to finish first")
 	}
-	if err := s.relaunch(s.installation); err != nil {
+	if err := s.relaunch(s.currentInstallation()); err != nil {
 		return fmt.Errorf("start the new version: %w", err)
 	}
 	s.quit()
 	return nil
 }
 
-// applyUpdate puts the downloaded file in place of the running copy.
-func applyUpdate(ctx context.Context, installation appInstallation, file string) error {
+// applyUpdate puts the downloaded file in place of the running copy, and returns the installation
+// as it is afterwards: on macOS the app can end up under another name.
+func applyUpdate(ctx context.Context, installation appInstallation, file string) (appInstallation, error) {
 	switch installation.Method {
 	case updateMethodDMG:
-		return installFromDMG(ctx, file, installation.Target)
+		target, err := installFromDMG(ctx, file, installation.Target)
+		if err != nil {
+			return installation, err
+		}
+		installation.Target = target
+		return installation, nil
 	case updateMethodAppImage:
-		return replaceFile(file, installation.Target, 0o755)
+		return installation, replaceFile(file, installation.Target, 0o755)
 	case updateMethodInstaller:
 		// The installer cannot replace the app while it runs, so it is only kept here; RestartApp
 		// runs it on the way out.
-		return keepInstaller(file)
+		return installation, keepInstaller(file)
 	default:
-		return fmt.Errorf("no way to install an update with method %q", installation.Method)
+		return installation, fmt.Errorf("no way to install an update with method %q", installation.Method)
 	}
 }
 
 // installFromDMG replaces the app bundle at bundle with the one in the disk image, the way
 // scripts/install.sh does: the new bundle is copied next to the old one and the two are swapped,
-// so that a failure on the way leaves the old app in place.
-func installFromDMG(ctx context.Context, dmg, bundle string) error {
+// so that a failure on the way leaves the old app in place. It returns where the app is now.
+//
+// The app is installed under the name it has in the image. That is usually the name of bundle;
+// it is not when a copy from before the bundle was renamed updates itself, and then the copy
+// under the old name is removed once the new one is in place.
+func installFromDMG(ctx context.Context, dmg, bundle string) (string, error) {
 	mount, err := os.MkdirTemp("", "lima-desktop-dmg-*")
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer os.RemoveAll(mount)
 	// Newer versions of macOS print a deprecation warning for hdiutil attach; it still works, and
 	// its replacement does not exist on older versions.
 	if out, err := exec.CommandContext(ctx, "hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", mount, dmg).CombinedOutput(); err != nil {
-		return fmt.Errorf("open the disk image: %w: %s", err, strings.TrimSpace(string(out)))
+		return "", fmt.Errorf("open the disk image: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	defer exec.Command("hdiutil", "detach", mount, "-force").Run()
 
-	source := filepath.Join(mount, appBundleName)
-	if info, err := os.Stat(source); err != nil || !info.IsDir() {
-		return fmt.Errorf("the disk image does not contain %s", appBundleName)
+	var source string
+	for _, name := range []string{appBundleName, oldAppBundleName} {
+		if info, err := os.Stat(filepath.Join(mount, name)); err == nil && info.IsDir() {
+			source = filepath.Join(mount, name)
+			break
+		}
+	}
+	if source == "" {
+		return "", fmt.Errorf("the disk image does not contain %s", appBundleName)
 	}
 
-	dir, name := filepath.Dir(bundle), filepath.Base(bundle)
+	dir, name := filepath.Dir(bundle), filepath.Base(source)
+	dest := filepath.Join(dir, name)
 	staging := filepath.Join(dir, "."+name+".installing")
 	old := filepath.Join(dir, "."+name+".old")
 	if err := os.RemoveAll(staging); err != nil {
-		return err
+		return "", err
 	}
 	defer os.RemoveAll(staging)
 	if out, err := exec.CommandContext(ctx, "ditto", source, staging).CombinedOutput(); err != nil {
-		return fmt.Errorf("copy the app to %s: %w: %s", dir, err, strings.TrimSpace(string(out)))
+		return "", fmt.Errorf("copy the app to %s: %w: %s", dir, err, strings.TrimSpace(string(out)))
 	}
 	// The builds are signed ad hoc and not notarized, so a quarantined copy would be blocked on
 	// first launch. Nothing here sets the attribute; it is cleared in case something did.
 	_ = exec.CommandContext(ctx, "xattr", "-dr", "com.apple.quarantine", staging).Run()
 
 	if err := os.RemoveAll(old); err != nil {
-		return err
+		return "", err
 	}
-	if err := os.Rename(bundle, old); err != nil {
-		return fmt.Errorf("move the current app aside: %w", err)
+	// Whatever is at the destination is moved aside and not deleted first, so that it can be put
+	// back when the swap fails.
+	replaced := false
+	if _, err := os.Lstat(dest); err == nil {
+		if err := os.Rename(dest, old); err != nil {
+			return "", fmt.Errorf("move the current app aside: %w", err)
+		}
+		replaced = true
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return "", err
 	}
-	if err := os.Rename(staging, bundle); err != nil {
-		// Put the old app back.
-		_ = os.Rename(old, bundle)
-		return fmt.Errorf("move the new app into place: %w", err)
+	if err := os.Rename(staging, dest); err != nil {
+		if replaced {
+			_ = os.Rename(old, dest)
+		}
+		return "", fmt.Errorf("move the new app into place: %w", err)
 	}
-	// The running process keeps its executable open, so the old bundle can go.
+	// The running process keeps its executable open, so what it was started from can go: the copy
+	// that was moved aside, and the running copy itself when the new one has another name. Two
+	// apps with the same identifier next to each other would leave it to chance which one opens.
 	_ = os.RemoveAll(old)
-	return nil
+	if dest != bundle {
+		if err := os.RemoveAll(bundle); err != nil {
+			log.Printf("the app is installed as %s, but the copy under its old name could not be removed: %v", dest, err)
+		}
+	}
+	return dest, nil
 }
 
 // replaceFile puts a copy of source in the place of target with the given mode: written next to

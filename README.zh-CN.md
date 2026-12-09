@@ -65,7 +65,7 @@ irm https://raw.githubusercontent.com/fqix/lima-desktop/main/scripts/install.ps1
 
 脚本会从最新的 Release 下载当前平台的安装包，用 `SHA256SUMS` 核对后安装：
 
-- **macOS**：把应用拷到 `/Applications`。这样安装的应用第一次打开不会被系统拦下。
+- **macOS**：把应用拷到 `/Applications`，名字是 `Lima Desktop.app`。这样安装的应用第一次打开不会被系统拦下。
 - **Linux**：用 `apt-get`、`dnf` / `yum` / `zypper` 或 `pacman` 安装对应的 `.deb`、`.rpm` 或 `.pkg.tar.zst`，会要求 `sudo`。其他发行版则把 AppImage 放到 `~/.local/bin`。
 - **Windows**：静默运行安装程序，系统会请求管理员权限。
 
@@ -92,7 +92,7 @@ curl -fsSL https://raw.githubusercontent.com/fqix/lima-desktop/main/scripts/inst
 macOS 的安装包只做了临时签名，没有经过公证，所以第一次打开会被系统拦下。在 **系统设置 → 隐私与安全性** 里放行，或者把应用拷到 `/Applications` 后去掉隔离属性：
 
 ```bash
-xattr -dr com.apple.quarantine /Applications/lima-desktop.app
+xattr -dr com.apple.quarantine "/Applications/Lima Desktop.app"
 ```
 
 ### 从源码构建
@@ -111,7 +111,7 @@ git clone https://github.com/fqix/lima-desktop.git
 cd lima-desktop && wails3 package
 ```
 
-产物是 `bin/lima-desktop.app`（临时签名）。直接打开，或者移到 `/Applications`。
+产物是 `bin/Lima Desktop.app`（临时签名）。直接打开，或者移到 `/Applications`。
 
 ## 使用
 

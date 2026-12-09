@@ -2,6 +2,9 @@ version: '3'
 
 vars:
   APP_NAME: "lima-desktop"
+  # The name of the macOS app bundle and of its disk image: what Finder, Launchpad and the Dock
+  # show. APP_NAME stays the name of the executable and of the packages on the other systems.
+  APP_BUNDLE_NAME: "Lima Desktop"
   BIN_DIR: "bin"
   PACKAGE_MANAGER: '{{.PACKAGE_MANAGER | default "npm"}}'
   VITE_PORT: '{{.WAILS_VITE_PORT | default 9245}}'
