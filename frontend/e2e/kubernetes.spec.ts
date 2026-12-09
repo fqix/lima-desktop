@@ -3,8 +3,8 @@ import { expect, test, type Page } from '@playwright/test'
 import { addonScript, confirmByTyping, createdTemplate, instanceRow, limactlCalls, openPage, tmpPath } from './support'
 
 // These tests work on one cluster, in order: create with the wizard → membership on the
-// instances page → connect → refresh and node status → nodes cannot be renamed after a stop →
-// reset → delete.
+// instances page → connect → refresh and node status → no sideways scrolling → nodes cannot be
+// renamed after a stop → reset → delete.
 test.describe.configure({ mode: 'serial' })
 
 const CLUSTER = 'e2e-k8s'
@@ -163,6 +163,45 @@ test('刷新按钮重新读取状态，并能查看节点状态', async ({ page 
   for (const node of NODES) {
     await expect(output).toContainText(`lima-${node} Ready`)
   }
+})
+
+test('实例页和集群页在窗口的最小和默认宽度下都不出现横向滚动', async ({ page }) => {
+  // 900 is the smallest width the window can have and 1100 the one it opens with (main.go). The
+  // rows of cluster nodes are the widest there are: a name, the cluster they belong to, and all
+  // the buttons of a running instance.
+  for (const width of [900, 1100]) {
+    await page.setViewportSize({ width, height: 680 })
+    for (const name of ['实例', 'Kubernetes'] as const) {
+      await openPage(page, name)
+      await expect(page.getByRole('row').filter({ hasText: NODES[2] })).toContainText('运行中')
+      // Nothing in the page is wider than the box it is shown in, whether that box would scroll
+      // or cut it off. Text that is shortened with an ellipsis on purpose does not count.
+      const overflowing = await page.evaluate(() =>
+        [...document.querySelectorAll('main *')]
+          .filter((element) => {
+            const overflow = getComputedStyle(element).overflowX
+            return (
+              overflow !== 'visible' &&
+              element.clientWidth > 4 &&
+              element.scrollWidth > element.clientWidth + 1 &&
+              !element.classList.contains('truncate')
+            )
+          })
+          .map((element) => `${element.getAttribute('data-slot') ?? element.tagName} ${element.clientWidth} < ${element.scrollWidth}`),
+      )
+      expect(overflowing, `${name} page at ${width}px`).toEqual([])
+    }
+  }
+  // The SSH column of the instance list is left out where there is no room for it; copying the
+  // SSH command stays in the menu of the row.
+  await page.setViewportSize({ width: 900, height: 680 })
+  await openPage(page, '实例')
+  await expect(page.getByRole('columnheader', { name: 'SSH' })).toBeHidden()
+  await instanceRow(page, NODES[0]).getByRole('button', { name: `${NODES[0]} 的更多操作` }).click()
+  await expect(page.getByRole('menuitem', { name: '复制 SSH 命令' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({ width: 1100, height: 680 })
+  await expect(page.getByRole('columnheader', { name: 'SSH' })).toBeVisible()
 })
 
 test('集群的节点不能在实例页重命名', async ({ page }) => {

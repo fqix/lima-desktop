@@ -144,7 +144,10 @@ export function InstancesPage({ state, clusters, view, onViewChange, onOpenClust
             </Button>
           </PageHeader>
 
-          <div className="flex-1 overflow-auto p-4">
+          {/* The table fits whatever width the page has, so the page only ever scrolls downwards.
+              @container: the columns of the table go by the width of this area, which also changes
+              when the sidebar is collapsed. */}
+          <div className="@container flex-1 overflow-x-hidden overflow-y-auto p-4">
             {loadError && (
               <Alert variant="destructive" className="mb-4">
                 <AlertTitle>{m.instances.loadFailed}</AlertTitle>
@@ -174,10 +177,11 @@ export function InstancesPage({ state, clusters, view, onViewChange, onOpenClust
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>{m.common.name}</TableHead>
+                      {/* The name column takes the width that is left over; see InstanceRow. */}
+                      <TableHead className="w-full">{m.common.name}</TableHead>
                       <TableHead>{m.common.status}</TableHead>
                       <TableHead>{m.common.spec}</TableHead>
-                      <TableHead>SSH</TableHead>
+                      <TableHead className="@max-3xl:hidden">SSH</TableHead>
                       <TableHead className="text-right">{m.common.actions}</TableHead>
                     </TableRow>
                   </TableHeader>

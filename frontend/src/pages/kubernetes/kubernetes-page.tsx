@@ -109,7 +109,8 @@ export function KubernetesPage({ available, clusters, instances, operations, pro
         </Button>
       </PageHeader>
 
-      <div className="flex-1 space-y-4 overflow-auto p-4">
+      {/* As on the instances page: the cards fit the width, and the page only scrolls downwards. */}
+      <div className="@container flex-1 space-y-4 overflow-x-hidden overflow-y-auto p-4">
         {list !== null && list.length === 0 && (
           <div className="mx-auto mt-[12vh] max-w-md text-center">
             <h2 className="mb-2 text-base font-semibold">{m.k8s.emptyTitle}</h2>
@@ -257,7 +258,8 @@ function ClusterCard({ cluster, instances, operations, progress, highlighted, on
     <Card ref={ref} className={cn(highlighted && 'ring-2 ring-primary')}>
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2">
-          <span className="select-text">{cluster.name}</span>
+          {/* A long name breaks instead of pushing the buttons out of the card. */}
+          <span className="min-w-0 break-all select-text">{cluster.name}</span>
           <Badge variant="secondary">{cluster.release || m.k8s.defaultRelease}</Badge>
           <Badge variant="outline" className="font-mono">127.0.0.1:{cluster.apiPort}</Badge>
           {componentLabels(m, cluster).map((label) => (
@@ -354,14 +356,15 @@ function ClusterCard({ cluster, instances, operations, progress, highlighted, on
 
         <ClusterProgress cluster={cluster} instances={instances} progress={progress} onOpenLogs={(name) => onOpenInstance(name, 'logs')} />
 
-        <div className="rounded-lg border">
+        {/* min-w-0: as a grid item it would otherwise grow to the width the table asks for. */}
+        <div className="min-w-0 rounded-lg border">
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>{m.k8s.role}</TableHead>
-                <TableHead>{m.k8s.vm}</TableHead>
+                <TableHead className="w-full">{m.k8s.vm}</TableHead>
                 <TableHead>{m.common.status}</TableHead>
-                <TableHead>{m.common.spec}</TableHead>
+                <TableHead className="@max-2xl:hidden">{m.common.spec}</TableHead>
                 <TableHead className="text-right">{m.common.actions}</TableHead>
               </TableRow>
             </TableHeader>
@@ -372,11 +375,12 @@ function ClusterCard({ cluster, instances, operations, progress, highlighted, on
                 return (
                   <TableRow key={node.name}>
                     <TableCell>{node.role}</TableCell>
-                    <TableCell>
+                    {/* The name gets the width that is left, and wraps when that is not enough. */}
+                    <TableCell className="w-full max-w-0 break-all whitespace-normal">
                       {instance ? (
                         <button
                           type="button"
-                          className="cursor-pointer select-text rounded-sm font-medium underline-offset-4 hover:underline"
+                          className="cursor-pointer select-text rounded-sm text-left font-medium underline-offset-4 hover:underline"
                           title={m.k8s.viewVM}
                           onClick={() => onOpenInstance(node.name)}
                         >
@@ -398,7 +402,8 @@ function ClusterCard({ cluster, instances, operations, progress, highlighted, on
                         />
                       )}
                     </TableCell>
-                    <TableCell>
+                    {/* Left out when the card is narrow; the instances page has it too. */}
+                    <TableCell className="@max-2xl:hidden">
                       {instance ? `${instance.cpus} CPU · ${formatBytes(instance.memory)} · ${formatBytes(instance.disk)}` : '—'}
                     </TableCell>
                     <TableCell className="text-right">

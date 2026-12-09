@@ -120,22 +120,18 @@ export function InstanceRow({ instance, operation, progress, membership, onActio
 
   return (
     <TableRow>
-      <TableCell>
-        <div className="flex items-center gap-2 font-medium">
+      {/* w-full max-w-0: this cell gets the width the other columns leave, and what is in it wraps
+          or is cut to fit instead of making the table wider than the page. */}
+      <TableCell className="w-full max-w-0 whitespace-normal">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">
           <button
             type="button"
-            className="cursor-pointer select-text rounded-sm text-left underline-offset-4 hover:underline focus-visible:outline-2"
+            className="cursor-pointer select-text rounded-sm text-left break-all underline-offset-4 hover:underline focus-visible:outline-2"
             title={m.row.viewDetail}
             onClick={act('detail')}
           >
             {instance.name}
           </button>
-          {membership && (
-            <Badge variant="secondary" title={m.row.clusterBadge(membership.cluster, m.instance.roles[membership.role])}>
-              <ShipWheelIcon />
-              {membership.cluster} · {m.instance.roles[membership.role]}
-            </Badge>
-          )}
           {instance.protected && (
             <Badge variant="outline" title={m.row.protectedHint}>
               <LockIcon />
@@ -143,19 +139,33 @@ export function InstanceRow({ instance, operation, progress, membership, onActio
             </Badge>
           )}
         </div>
-        <div className="text-xs text-muted-foreground">
-          {instance.vmType} · {instance.arch}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+          {membership && (
+            <Badge
+              variant="secondary"
+              className="max-w-full shrink justify-start [&>svg]:shrink-0"
+              title={m.row.clusterBadge(membership.cluster, m.instance.roles[membership.role])}
+            >
+              <ShipWheelIcon />
+              <span className="truncate">
+                {membership.cluster} · {m.instance.roles[membership.role]}
+              </span>
+            </Badge>
+          )}
+          <span>
+            {instance.vmType} · {instance.arch}
+          </span>
         </div>
       </TableCell>
       <TableCell>
         <StatusLabel kind={statusKind} label={statusText} />
         {showProgress && (
-          <div className="max-w-64 truncate text-xs text-muted-foreground" title={m.instance.progressStep(progress.description)}>
+          <div className="max-w-40 truncate text-xs text-muted-foreground @3xl:max-w-64" title={m.instance.progressStep(progress.description)}>
             {progress.step}/{progress.total} {m.instance.progressStep(progress.description)}
           </div>
         )}
         {errors.map((message) => (
-          <div className="max-w-64 text-xs break-words whitespace-normal text-destructive" key={message}>
+          <div className="max-w-40 text-xs break-words whitespace-normal text-destructive @3xl:max-w-64" key={message}>
             {message}
           </div>
         ))}
@@ -166,7 +176,9 @@ export function InstanceRow({ instance, operation, progress, membership, onActio
         </div>
         <div className="text-xs text-muted-foreground">{m.instance.disk(formatBytes(instance.disk))}</div>
       </TableCell>
-      <TableCell>
+      {/* Left out when there is no room for it; copying the SSH command is in the menu as well.
+          Written as "hide when narrow" so that a web view without container queries shows it. */}
+      <TableCell className="@max-3xl:hidden">
         {running && instance.sshLocalPort > 0 ? (
           <Button
             variant="ghost"
@@ -316,12 +328,12 @@ export function PendingRow({ name, operation }: { name: string; operation: strin
   const m = useMessages()
   return (
     <TableRow>
-      <TableCell className="font-medium">{name}</TableCell>
+      <TableCell className="w-full max-w-0 font-medium break-all whitespace-normal">{name}</TableCell>
       <TableCell>
         <StatusLabel kind="busy" label={operationLabel(m, operation)} />
       </TableCell>
       <TableCell className="text-muted-foreground">—</TableCell>
-      <TableCell className="text-muted-foreground">—</TableCell>
+      <TableCell className="text-muted-foreground @max-3xl:hidden">—</TableCell>
       <TableCell />
     </TableRow>
   )
