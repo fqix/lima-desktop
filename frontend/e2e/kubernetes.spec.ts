@@ -3,8 +3,8 @@ import { expect, test, type Page } from '@playwright/test'
 import { addonScript, confirmByTyping, createdTemplate, instanceRow, limactlCalls, openPage, tmpPath } from './support'
 
 // These tests work on one cluster, in order: create with the wizard → membership on the
-// instances page → connect → refresh and node status → no sideways scrolling → nodes cannot be
-// renamed after a stop → reset → delete.
+// instances page → usage notes of the control plane → connect → refresh and node status → no
+// sideways scrolling → nodes cannot be renamed after a stop → reset → delete.
 test.describe.configure({ mode: 'serial' })
 
 const CLUSTER = 'e2e-k8s'
@@ -129,6 +129,21 @@ test('实例页标出虚拟机所属的集群', async ({ page }) => {
   await openPage(page, '实例')
   await expect(instanceRow(page, NODES[0])).toContainText(`${CLUSTER} · 控制面`)
   await expect(instanceRow(page, NODES[1])).toContainText(`${CLUSTER} · 工作节点`)
+})
+
+test('控制面的实例页不照搬模板里连不上的 kubeconfig，而是指向集群', async ({ page }) => {
+  await openPage(page, '实例')
+  await instanceRow(page, NODES[0]).getByRole('button', { name: NODES[0], exact: true }).click()
+
+  // The template points at the kubeconfig in the instance directory, which names port 6443 of
+  // the VM instead of the API port on the host.
+  const notes = page.locator('section').filter({ hasText: '使用提示' })
+  await expect(notes).toContainText(`集群 ${CLUSTER} 的控制面`)
+  await expect(notes).toContainText('请到集群页点「连接」')
+  await expect(page.getByRole('main')).not.toContainText('copied-from-guest')
+
+  await notes.getByRole('button', { name: `打开集群 ${CLUSTER}` }).click()
+  await expect(clusterCard(page).getByRole('button', { name: '连接' })).toBeVisible()
 })
 
 test('连接对话框给出 kubeconfig 和 API 地址', async ({ page }) => {

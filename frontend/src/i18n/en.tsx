@@ -225,6 +225,10 @@ export const en: Messages = {
     dir: 'Instance directory',
     message: 'Usage notes',
     messageHint: 'from the instance template',
+    clusterNotesHint: (cluster) => `control plane of cluster ${cluster}`,
+    clusterNotes:
+      'To use kubectl on this computer with this cluster, open the cluster page and click Connect: the kubeconfig there uses the API port that is forwarded on the host. The notes of the template point at the kubeconfig in the instance directory, which names port 6443 inside the VM and usually cannot be reached from this computer.',
+    openCluster: (cluster) => `Open cluster ${cluster}`,
     errorsTitle: 'The instance has problems',
     mounts: 'Mounts',
     mountsCount: (count) => `${count}`,

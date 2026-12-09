@@ -98,9 +98,14 @@ test('停止后再启动，状态实时更新', async ({ page }) => {
   await expect(row.getByRole('button', { name: '终端' })).toBeVisible()
 })
 
-test('详情面板：日志与内嵌终端', async ({ page }) => {
+test('详情面板：模板的使用提示、日志与内嵌终端', async ({ page }) => {
   await openPage(page, '实例')
   await instanceRow(page, NAME).getByRole('button', { name: NAME, exact: true }).click()
+
+  // The usage notes of the template are shown as they are.
+  const notes = page.locator('section').filter({ hasText: '使用提示' })
+  await expect(notes).toContainText('来自实例的模板')
+  await expect(notes).toContainText(`docker context create lima-${NAME}`)
 
   await page.getByRole('tab', { name: '日志' }).click()
   await expect(page.getByText(/READY\. Run/).first()).toBeVisible()

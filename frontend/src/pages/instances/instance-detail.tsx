@@ -145,7 +145,7 @@ export function InstanceDetail({
 
           <TabsContent value="overview" className="min-h-0 flex-1 overflow-auto">
             {error && <p className="select-text break-all text-xs text-destructive">{m.detail.loadFailed(error)}</p>}
-            {detail && <Overview detail={detail} />}
+            {detail && <Overview detail={detail} membership={membership} onOpenCluster={onOpenCluster} />}
           </TabsContent>
 
           <TabsContent value="logs" className="flex min-h-0 flex-1 flex-col">
@@ -170,8 +170,19 @@ export function InstanceDetail({
   )
 }
 
-function Overview({ detail }: { detail: Detail }) {
+interface OverviewProps {
+  detail: Detail
+  membership?: Membership
+  onOpenCluster: (cluster: string) => void
+}
+
+function Overview({ detail, membership, onOpenCluster }: OverviewProps) {
   const m = useMessages()
+  // The k8s template tells the user to use the kubeconfig Lima copies into the instance
+  // directory. That file names port 6443 of the VM, while the app forwards the API server of
+  // each cluster to a port of its own on the host, so for a control plane the notes point at
+  // the cluster instead, where the kubeconfig with the forwarded port is.
+  const controlPlaneOf = membership?.role === 'control-plane' ? membership.cluster : undefined
   const ssh = `ssh -F ${shellQuote(detail.sshConfigFile)} ${shellQuote(detail.hostname)}`
   const mounts = detail.mounts ?? []
   const forwards = detail.portForwards ?? []
@@ -204,10 +215,20 @@ function Overview({ detail }: { detail: Detail }) {
         </dl>
       </Section>
 
-      {detail.message && (
-        <Section title={m.detail.message} hint={m.detail.messageHint}>
-          <pre className="select-text rounded-md bg-muted p-3 font-mono text-xs whitespace-pre-wrap break-all">{detail.message}</pre>
+      {controlPlaneOf ? (
+        <Section title={m.detail.message} hint={m.detail.clusterNotesHint(controlPlaneOf)}>
+          <p className="mb-2 text-xs text-muted-foreground">{m.detail.clusterNotes}</p>
+          <Button variant="outline" size="sm" onClick={() => onOpenCluster(controlPlaneOf)}>
+            <ShipWheelIcon />
+            {m.detail.openCluster(controlPlaneOf)}
+          </Button>
         </Section>
+      ) : (
+        detail.message && (
+          <Section title={m.detail.message} hint={m.detail.messageHint}>
+            <pre className="select-text rounded-md bg-muted p-3 font-mono text-xs whitespace-pre-wrap break-all">{detail.message}</pre>
+          </Section>
+        )
       )}
 
       {(detail.errors ?? []).length > 0 && (

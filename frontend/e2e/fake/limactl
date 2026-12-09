@@ -47,8 +47,12 @@ describe() {
   prot=false; [ -f "$dir/$name.protected" ] && prot=true
   cpus=4; [ -f "$dir/$name.cpus" ] && cpus=$(cat "$dir/$name.cpus")
   mkdir -p "$vms/$name"
+  # The usage notes of the template: those of a k8s control plane point at the kubeconfig in the
+  # instance directory, those of the docker template at the socket.
+  msg=""; [ -f "$dir/$name.docker" ] && msg="To run \`docker\` on the host, run the following commands:\\n------\\ndocker context create lima-$name --docker \\\"host=unix://$vms/$name/sock/docker.sock\\\"\\n------"
+  [ -f "$dir/$name.k8scp" ] && msg="To run \`kubectl\` on the host, run the following commands:\\n------\\nexport KUBECONFIG=\\\"$vms/$name/copied-from-guest/kubeconfig.yaml\\\"\\nkubectl ...\\n------"
   [ -f "$vms/$name/lima.yaml" ] || printf 'minimumLimaVersion: 2.0.0\nvmType: vz\ncpus: %s\nmemory: 2GiB\n' "$cpus" > "$vms/$name/lima.yaml"
-  printf '%s\n' "{\"name\":\"$name\",\"hostname\":\"lima-$name\",\"status\":\"$status\",\"dir\":\"$vms/$name\",\"vmType\":\"vz\",\"arch\":\"aarch64\",\"cpus\":$cpus,\"memory\":2147483648,\"disk\":10737418240,\"sshLocalPort\":$port,\"sshAddress\":\"127.0.0.1\",\"sshConfigFile\":\"$vms/$name/ssh.config\",\"protected\":$prot,\"limaVersion\":\"2.3.0\",\"hostAgentPID\":4242,\"message\":\"\",\"config\":{\"os\":\"Linux\",\"user\":{\"name\":\"me\",\"home\":\"/home/me.guest\"},\"mounts\":[{\"location\":\"~\",\"writable\":false}],\"portForwards\":[],\"networks\":[{\"lima\":\"user-v2\",\"interface\":\"lima0\",\"macAddress\":\"52:55:55:00:00:01\"}]}}"
+  printf '%s\n' "{\"name\":\"$name\",\"hostname\":\"lima-$name\",\"status\":\"$status\",\"dir\":\"$vms/$name\",\"vmType\":\"vz\",\"arch\":\"aarch64\",\"cpus\":$cpus,\"memory\":2147483648,\"disk\":10737418240,\"sshLocalPort\":$port,\"sshAddress\":\"127.0.0.1\",\"sshConfigFile\":\"$vms/$name/ssh.config\",\"protected\":$prot,\"limaVersion\":\"2.3.0\",\"hostAgentPID\":4242,\"message\":\"$msg\",\"config\":{\"os\":\"Linux\",\"user\":{\"name\":\"me\",\"home\":\"/home/me.guest\"},\"mounts\":[{\"location\":\"~\",\"writable\":false}],\"portForwards\":[],\"networks\":[{\"lima\":\"user-v2\",\"interface\":\"lima0\",\"macAddress\":\"52:55:55:00:00:01\"}]}}"
 }
 
 case "$1" in
@@ -79,6 +83,7 @@ case "$1" in
     # once it has started.
     case "$*" in *template:k8s*) k8s=1 ;; *) k8s=""; [ -f "$dir/$name.create.yaml" ] && grep -q kubeadm "$dir/$name.create.yaml" && k8s=1 ;; esac
     if [ -n "$k8s" ]; then case "$*" in *--param=token=*) ;; *) touch "$dir/$name.k8scp" ;; esac; fi
+    case "$*" in *template:docker*) touch "$dir/$name.docker" ;; esac
     halog "$name" info "Created instance $name"
     ;;
   validate)

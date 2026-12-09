@@ -262,6 +262,10 @@ export const zh = {
     dir: '实例目录',
     message: '使用提示',
     messageHint: '来自实例的模板',
+    clusterNotesHint: (cluster: string) => `集群 ${cluster} 的控制面`,
+    clusterNotes:
+      '要在本机用 kubectl 连接这个集群，请到集群页点「连接」：那里的 kubeconfig 用的是宿主机上转发出来的 API 端口。模板自带的提示指向实例目录里的 kubeconfig，那个文件里写的是虚拟机内的 6443 端口，在本机通常连不上。',
+    openCluster: (cluster: string) => `打开集群 ${cluster}`,
     errorsTitle: '实例有问题',
     mounts: '挂载目录',
     mountsCount: (count: number) => `${count} 个`,
