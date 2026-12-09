@@ -451,6 +451,7 @@ export const en: Messages = {
       scaling: 'Scaling',
       starting: 'Starting',
       stopping: 'Stopping',
+      resetting: 'Resetting',
       deleting: 'Deleting',
     },
     busy: (phase, elapsed) => `${phase} · ${elapsed} elapsed`,
@@ -475,7 +476,7 @@ export const en: Messages = {
         case 'request-join-token':
           return 'Request a join token from the control plane'
         case 'join-workers':
-          return `Create and join ${plural(args.length, 'worker')}: ${args.join(', ')}`
+          return `Create and join ${plural(args.length, 'worker')}: ${[...args].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).join(', ')}`
         case 'remove-worker':
           return `Remove worker ${args[0]}`
         case 'start-control-plane':
@@ -496,6 +497,7 @@ export const en: Messages = {
       readNodes: (name) => `read the nodes of ${name}`,
       resume: (name) => `resume creating cluster ${name}`,
       removeWorker: (worker) => `remove node ${worker}`,
+      reset: (name) => `reset cluster ${name}`,
       delete: (name) => `delete cluster ${name}`,
       forget: (name) => `remove the record of cluster ${name}`,
       start: (name) => `start cluster ${name}`,
@@ -513,6 +515,10 @@ export const en: Messages = {
     removeWorkerDescription:
       'The node is removed from the cluster and its VM and disk are deleted. This cannot be undone. Pods on the node are not evicted first.',
     removeWorkerConfirm: 'Remove node',
+    resetTitle: (name) => `Reset cluster ${name}?`,
+    resetDescription: (count) =>
+      `The cluster's ${plural(count, 'VM')} and their disks will all be deleted, then created again with the same settings (version, nodes, components, API port). Nothing in the cluster can be recovered, and the connection details (kubeconfig) change.`,
+    resetConfirm: 'Reset cluster',
     deleteTitle: (name) => `Delete cluster ${name}?`,
     deleteDescription: (count) =>
       `The cluster's ${plural(count, 'VM')} and their disks will all be deleted. Nothing in the cluster can be recovered.`,
@@ -525,11 +531,15 @@ export const en: Messages = {
     resume: 'Resume creation',
     resumeHint:
       'Picks up where the creation stopped: creates the VMs that are missing, waits for the ones still setting up, then installs the components and adds the remaining workers.',
+    resetIncomplete: 'Reset incomplete',
+    resumeReset: 'Resume reset',
+    resumeResetHint: 'Not all of the old VMs were deleted: deletes the ones that are left, then creates the cluster again.',
     nodesRunning: (running, total) => `${running}/${total} nodes running`,
     connect: 'Connect',
     moreActions: (name) => `More actions for cluster ${name}`,
     showNodes: 'Show node status',
     addWorkers: 'Add workers…',
+    reset: 'Reset cluster…',
     forget: 'Remove record only…',
     delete: 'Delete cluster…',
     lastError: 'The last operation failed',

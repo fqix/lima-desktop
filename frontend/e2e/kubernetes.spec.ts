@@ -4,7 +4,7 @@ import { addonScript, confirmByTyping, createdTemplate, instanceRow, limactlCall
 
 // These tests work on one cluster, in order: create with the wizard → membership on the
 // instances page → connect → refresh and node status → nodes cannot be renamed after a stop →
-// delete.
+// reset → delete.
 test.describe.configure({ mode: 'serial' })
 
 const CLUSTER = 'e2e-k8s'
@@ -180,6 +180,59 @@ test('集群的节点不能在实例页重命名', async ({ page }) => {
   await expect(page.getByRole('menuitem', { name: '克隆…' })).toBeEnabled()
   await expect(page.getByRole('menuitem', { name: '重命名…' })).toBeDisabled()
   await page.keyboard.press('Escape')
+})
+
+test('重置集群要输入名称确认，按原来的设置重建', async ({ page }) => {
+  // The cluster was stopped by the test before; a reset does not need it to be running.
+  await openPage(page, 'Kubernetes')
+  const card = clusterCard(page)
+  await expect(card).toContainText('0/3 个节点运行中')
+  const before = limactlCalls().length
+
+  await card.getByRole('button', { name: `集群 ${CLUSTER} 的更多操作` }).click()
+  await page.getByRole('menuitem', { name: '重置集群…' }).click()
+  await expect(page.getByRole('alertdialog')).toContainText('集群的 3 台虚拟机和它们的磁盘会全部删除，再按原来的设置')
+  await confirmByTyping(page, CLUSTER, '重置集群')
+
+  // The checklist: delete everything, then the steps of a creation.
+  const steps = card.getByRole('list', { name: '操作进度' })
+  await expect(steps.getByRole('listitem')).toContainText([
+    '删除集群的全部实例',
+    `创建并启动控制面 ${NODES[0]}`,
+    '安装存储（CSI）组件',
+    '向控制面申请加入令牌',
+    '创建并加入 2 个工作节点',
+  ])
+  await expect(card).toContainText(/重置中 · 已用时 \d+:\d{2}/)
+
+  // Once it is through the cluster is complete and running, with the nodes it had.
+  await expect(card).toContainText('3/3 个节点运行中', { timeout: 30_000 })
+  for (const node of NODES) {
+    await expect(card.getByRole('row').filter({ hasText: node })).toContainText('运行中')
+  }
+  await expect(card).not.toContainText('未完成')
+  await expect(card.getByText('上一次操作失败')).toHaveCount(0)
+  await expect(steps).toHaveCount(0)
+
+  // Every node was deleted before the control plane was created again, and the nodes were
+  // created from the settings of the cluster: the API port, the volume directory, the template
+  // with the image mirrors.
+  const calls = limactlCalls().slice(before)
+  const createOf = (node: string) => calls.findIndex((call) => call.startsWith(`create --name=${node} `))
+  for (const node of NODES) {
+    const deleted = calls.findIndex((call) => call.startsWith('delete ') && call.endsWith(` ${node}`))
+    expect(deleted).toBeGreaterThanOrEqual(0)
+    expect(deleted).toBeLessThan(createOf(NODES[0]))
+  }
+  expect(calls[createOf(NODES[0])]).toContain(`"hostPort": ${API_PORT}`)
+  for (const node of NODES) {
+    expect(calls[createOf(node)]).toContain(`"mountPoint": "${DATA_DIR}"`)
+    expect(createdTemplate(node)).toContain('[host."https://mirror.gcr.io"]')
+  }
+  expect(createdTemplate(NODES[0])).toContain(`imageRepository: "${REPOSITORY}"`)
+  for (const worker of NODES.slice(1)) {
+    expect(calls[createOf(worker)]).toContain('--param=token=abcdef.0123456789abcdef')
+  }
 })
 
 test('删除集群要输入名称确认，虚拟机一并删除', async ({ page }) => {

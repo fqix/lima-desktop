@@ -109,6 +109,21 @@ export function RemoveWorker(name: string, instance: string): $CancellablePromis
 }
 
 /**
+ * Reset puts a cluster back to how it was right after it was created: all its instances are
+ * deleted, then created again from the settings of the cluster (release, sizes, templates,
+ * components, API port) and with the same names. Everything that was in the cluster is lost;
+ * the caller is responsible for asking the user first. Like Create it returns at once, and
+ * progress is pushed through the clusters:changed event.
+ * 
+ * From the moment the instances are deleted the cluster is an unfinished creation, so a reset
+ * that fails or is cut short is picked up again by Resume. A reset that fails without having
+ * deleted anything leaves the cluster as it was.
+ */
+export function Reset(name: string): $CancellablePromise<void> {
+    return $Call.ByID(2223952897, name);
+}
+
+/**
  * Resume continues a creation that did not run to the end: missing VMs are created, stopped
  * ones are started, one that is still installing on its own is waited for, then the components
  * are installed and the missing workers are added. Every step can be repeated, so there is no

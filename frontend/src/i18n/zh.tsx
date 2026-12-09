@@ -490,6 +490,7 @@ export const zh = {
       scaling: '调整节点中',
       starting: '启动中',
       stopping: '停止中',
+      resetting: '重置中',
       deleting: '删除中',
     },
     // The line on the card while an operation runs: the phase plus the elapsed time.
@@ -518,7 +519,8 @@ export const zh = {
         case 'request-join-token':
           return '向控制面申请加入令牌'
         case 'join-workers':
-          return `创建并加入 ${args.length} 个工作节点：${args.join('、')}`
+          // The names come in the order the nodes were registered; show them by number.
+          return `创建并加入 ${args.length} 个工作节点：${[...args].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).join('、')}`
         case 'remove-worker':
           return `移除工作节点 ${args[0]}`
         case 'start-control-plane':
@@ -539,6 +541,7 @@ export const zh = {
       readNodes: (name: string) => `读取 ${name} 的节点`,
       resume: (name: string) => `继续创建集群 ${name}`,
       removeWorker: (worker: string) => `移除节点 ${worker}`,
+      reset: (name: string) => `重置集群 ${name}`,
       delete: (name: string) => `删除集群 ${name}`,
       forget: (name: string) => `移除集群 ${name} 的记录`,
       start: (name: string) => `启动集群 ${name}`,
@@ -555,6 +558,10 @@ export const zh = {
     removeWorkerTitle: (worker: string) => `移除工作节点 ${worker}？`,
     removeWorkerDescription: '节点会从集群里摘掉，对应的虚拟机和它的磁盘一并删除，无法恢复。节点上的 Pod 不会被事先驱逐。',
     removeWorkerConfirm: '移除节点',
+    resetTitle: (name: string) => `重置集群 ${name}？`,
+    resetDescription: (count: number) =>
+      `集群的 ${count} 台虚拟机和它们的磁盘会全部删除，再按原来的设置（版本、节点、组件、API 端口）重新创建。集群里的所有数据无法恢复，连接信息（kubeconfig）也会更换。`,
+    resetConfirm: '重置集群',
     deleteTitle: (name: string) => `删除集群 ${name}？`,
     deleteDescription: (count: number) => `集群的 ${count} 台虚拟机和它们的磁盘会全部删除，集群里的所有数据无法恢复。`,
     deleteConfirm: '删除集群',
@@ -565,11 +572,16 @@ export const zh = {
     incomplete: '创建未完成',
     resume: '继续创建',
     resumeHint: '从上次停下的地方接着做：缺的虚拟机补建，没装完的等它装完，然后补装组件、补齐工作节点。',
+    // A reset that stopped before all the old VMs were deleted.
+    resetIncomplete: '重置未完成',
+    resumeReset: '继续重置',
+    resumeResetHint: '原来的虚拟机还没有删完：接着删除剩下的，再重新创建集群。',
     nodesRunning: (running: number, total: number) => `${running}/${total} 个节点运行中`,
     connect: '连接',
     moreActions: (name: string) => `集群 ${name} 的更多操作`,
     showNodes: '查看节点状态',
     addWorkers: '增加工作节点…',
+    reset: '重置集群…',
     forget: '只移除记录…',
     delete: '删除集群…',
     lastError: '上一次操作失败',

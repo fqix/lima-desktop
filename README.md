@@ -31,7 +31,7 @@ The app keeps no VM state of its own. Everything goes through the `limactl` on y
 
 - **Instances** – live list and status; a creation wizard (built-in templates or custom YAML, validated by `limactl` before you commit); start, stop, restart, delete, clone, rename, edit, protect, start at login, factory reset and snapshots.
 - **Instance details** – overview, live logs, an embedded terminal and the instance's `lima.yaml`; open a shell in the system terminal, copy the SSH command, copy files, set up a SOCKS tunnel, take a screenshot.
-- **Kubernetes** – multi-node clusters on Lima's own `k8s` template (kubeadm), with a choice of CNI (flannel, Cilium, Calico), CSI and Ingress, image mirrors and editable node templates; add or remove workers, start, stop and delete a cluster, and export a ready-to-use kubeconfig.
+- **Kubernetes** – multi-node clusters on Lima's own `k8s` template (kubeadm), with a choice of CNI (flannel, Cilium, Calico), CSI and Ingress, image mirrors and editable node templates; add or remove workers, start, stop, reset and delete a cluster, and export a ready-to-use kubeconfig.
 - **Disks and networks** – the equivalents of `limactl disk` and `limactl network`.
 - **Diagnostics** – `limactl info`, the sudoers check and cache pruning.
 - **English and Chinese** – follows the system language and can be switched from the sidebar.
@@ -126,6 +126,7 @@ Things worth knowing:
 
 - App data lives in `~/Library/Application Support/lima-desktop/`: `clusters.json` records which instances form which cluster, and `kubeconfigs/` holds the exported kubeconfigs. Those contain the cluster admin certificate and are readable by the current user only.
 - A cluster owns the instances recorded as its nodes. Deleting a cluster deletes all of them, and their names cannot be used by other instances while the cluster exists.
+- Resetting a cluster deletes all its instances and creates them again under the same names with the settings the cluster has (version, number and size of the nodes, components, API port). Everything in the cluster is lost and its certificates change: the kubeconfig file the app exported is written again, a copy kept elsewhere has to be exported again. Volume data kept in a host directory is not cleaned up.
 - Error messages from `limactl` are shown verbatim, in English, so that they can be searched for.
 
 ### Downloading Lima

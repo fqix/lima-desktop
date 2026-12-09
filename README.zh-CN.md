@@ -31,7 +31,7 @@ Lima Desktop 是 `limactl` 的图形界面：实例的状态一眼可见，创�
 
 - **实例**：列表与实时状态；新建向导（内置模板或自定义 YAML，可以先让 `limactl` 校验）；启动、停止、重启、删除、克隆、重命名、编辑配置、保护、开机自启、恢复出厂设置、快照。
 - **实例详情**：概览、实时日志、内嵌终端、实例的 `lima.yaml`；也可以在系统终端里打开 shell、复制 SSH 命令、拷贝文件、建立 SOCKS 隧道、截图。
-- **Kubernetes**：用 Lima 自带的 `k8s` 模板（kubeadm）创建多节点集群，可选 CNI（flannel、Cilium、Calico）、CSI 和 Ingress，支持镜像加速和编辑节点模板；增减工作节点，启动、停止、删除集群，导出可以直接使用的 kubeconfig。
+- **Kubernetes**：用 Lima 自带的 `k8s` 模板（kubeadm）创建多节点集群，可选 CNI（flannel、Cilium、Calico）、CSI 和 Ingress，支持镜像加速和编辑节点模板；增减工作节点，启动、停止、重置、删除集群，导出可以直接使用的 kubeconfig。
 - **磁盘与网络**：对应 `limactl disk` 和 `limactl network`。
 - **诊断与维护**：`limactl info`、sudoers 检查、清理缓存。
 - **中文与英文**：默认跟随系统语言，可以在侧边栏切换。
@@ -126,6 +126,7 @@ cd lima-desktop && wails3 package
 
 - 应用自己的数据在 `~/Library/Application Support/lima-desktop/`：`clusters.json` 记录哪些实例组成了哪个集群，`kubeconfigs/` 存放导出的 kubeconfig。kubeconfig 里有集群管理员的证书，只有当前用户可读。
 - 集群拥有登记为它节点的那些实例：删除集群会把它们全部删掉；集群存在期间，其他实例不能使用这些名字。
+- 重置集群会删掉它的全部实例，再按原来的设置（版本、节点数量和规格、组件、API 端口）用同样的名字重新创建：集群里的数据全部丢失，集群的证书也会更换：应用导出的 kubeconfig 文件会自动更新，复制到别处的内容需要重新导出。挂载自宿主机目录的卷数据不会被清理。
 - `limactl` 的报错按英文原文显示，方便搜索。
 
 ### 下载 Lima

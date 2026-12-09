@@ -48,7 +48,7 @@ func TestPlanResume(t *testing.T) {
 		},
 		{
 			name:    "control plane never created",
-			cluster: Cluster{Name: "dev", ControlPlane: "dev-cp", Pending: &PendingCreate{}},
+			cluster: Cluster{Name: "dev", ControlPlane: "dev-cp", Pending: &CreateSettings{}},
 			states:  statesOf(),
 			want:    []string{"create-control-plane(dev-cp)"},
 		},
@@ -65,7 +65,7 @@ func TestPlanResume(t *testing.T) {
 			cluster: Cluster{
 				Name: "dev", ControlPlane: "dev-cp",
 				Workers: []string{"dev-worker-1", "dev-worker-2", "dev-worker-3"},
-				Pending: &PendingCreate{Workers: 5},
+				Pending: &CreateSettings{Workers: 5},
 			},
 			states: statesOf("dev-cp=Running", "dev-worker-2=Stopped", "dev-worker-3=Running"),
 			want: []string{
@@ -84,7 +84,7 @@ func TestPlanResume(t *testing.T) {
 			name: "more workers than were asked for",
 			cluster: Cluster{
 				Name: "dev", ControlPlane: "dev-cp", Workers: []string{"dev-worker-1", "dev-worker-2"},
-				Pending: &PendingCreate{Workers: 1},
+				Pending: &CreateSettings{Workers: 1},
 			},
 			states: statesOf("dev-cp=Running", "dev-worker-1=Running", "dev-worker-2=Running"),
 			want:   []string{"wait-control-plane(dev-cp)"},
@@ -168,7 +168,7 @@ func TestResumeStartsTheControlPlaneAndAddsMissingWorkers(t *testing.T) {
 	seedCluster(t, c, Cluster{
 		Name: "dev", ControlPlane: "dev-cp", Incomplete: true, Workers: []string{},
 		WorkerSize: NodeSize{CPUs: 1, MemoryGiB: 2, DiskGiB: 20},
-		Pending:    &PendingCreate{Workers: 1},
+		Pending:    &CreateSettings{Workers: 1},
 	})
 	// The control plane was created but is not running. dev-worker-1 is in the list only to pass
 	// the existence check before start.
@@ -200,7 +200,7 @@ func TestResumeRecreatesTheControlPlaneFromItsSettings(t *testing.T) {
 	c, _, fake, _ := newTestClusters(t)
 	cluster := Cluster{
 		Name: "dev", ControlPlane: "dev-cp", Incomplete: true, APIPort: 26443, Release: "v1.35",
-		Pending: &PendingCreate{
+		Pending: &CreateSettings{
 			ControlPlane:   NodeSize{CPUs: 4, MemoryGiB: 8, DiskGiB: 60},
 			FlannelVersion: "v0.27.0",
 		},
@@ -231,7 +231,7 @@ func TestResumeFailureLeavesTheClusterResumable(t *testing.T) {
 	seedCluster(t, c, Cluster{
 		Name: "dev", ControlPlane: "dev-cp", Incomplete: true,
 		Components: lima.ClusterComponents{CSI: lima.ComponentChoice{ID: "local-path", Version: "v0.0.38"}},
-		Pending:    &PendingCreate{Workers: 0},
+		Pending:    &CreateSettings{Workers: 0},
 	})
 	fake.SetList(listJSON("dev-cp"))
 	old := waitRetryInterval
@@ -262,7 +262,7 @@ func TestResumeFailureLeavesTheClusterResumable(t *testing.T) {
 	seedCluster(t, c, Cluster{
 		Name: "again", ControlPlane: "again-cp", Incomplete: true,
 		Components: lima.ClusterComponents{Ingress: lima.ComponentChoice{ID: "custom", Manifests: []string{"https://example.com/ingress.yaml"}}},
-		Pending:    &PendingCreate{Workers: 2},
+		Pending:    &CreateSettings{Workers: 2},
 	})
 	fake.SetList(listJSON("again-cp"))
 	c.inst.client = lima.NewClientWithBinary(failingAfterWait(t))
@@ -296,7 +296,7 @@ func TestCreateRecordsItsRequestUntilComplete(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 	failed := waitIdle(t, c, "dev")
-	want := PendingCreate{Workers: 2, ControlPlane: NodeSize{CPUs: 4, MemoryGiB: 8, DiskGiB: 60}}
+	want := CreateSettings{Workers: 2, ControlPlane: NodeSize{CPUs: 4, MemoryGiB: 8, DiskGiB: 60}}
 	if !failed.Incomplete || failed.Pending == nil || *failed.Pending != want {
 		t.Fatalf("pending after a failed create = %+v, want %+v", failed.Pending, want)
 	}
@@ -408,7 +408,7 @@ func TestResumeRebuildsWorkersThatNeverJoined(t *testing.T) {
 	seedCluster(t, c, Cluster{
 		Name: "dev", ControlPlane: "dev-cp", Incomplete: true,
 		Workers: []string{"dev-worker-1", "dev-worker-2"},
-		Pending: &PendingCreate{Workers: 2},
+		Pending: &CreateSettings{Workers: 2},
 	})
 
 	if err := c.Resume("dev"); err != nil {

@@ -7,6 +7,7 @@ import {
   PlayIcon,
   PlusIcon,
   RefreshCwIcon,
+  RotateCcwIcon,
   RotateCwIcon,
   SquareIcon,
   Trash2Icon,
@@ -50,7 +51,7 @@ import { CreateClusterWizard } from './create-cluster-wizard'
 
 type DialogState =
   | { kind: 'create' }
-  | { kind: 'delete' | 'forget' | 'addWorkers' | 'connect'; cluster: Cluster }
+  | { kind: 'reset' | 'delete' | 'forget' | 'addWorkers' | 'connect'; cluster: Cluster }
   | { kind: 'removeWorker'; cluster: Cluster; worker: string }
   | { kind: 'output'; title: string; text: string }
   | null
@@ -168,6 +169,21 @@ export function KubernetesPage({ available, clusters, instances, operations, pro
         />
       )}
 
+      {dialog?.kind === 'reset' && (
+        <ConfirmDialog
+          title={m.k8s.resetTitle(dialog.cluster.name)}
+          description={m.k8s.resetDescription(1 + (dialog.cluster.workers?.length ?? 0))}
+          confirmLabel={m.k8s.resetConfirm}
+          requireText={dialog.cluster.name}
+          destructive
+          onClose={close}
+          onConfirm={() => {
+            run(m.k8s.actions.reset(dialog.cluster.name), () => ClusterService.Reset(dialog.cluster.name))
+            close()
+          }}
+        />
+      )}
+
       {dialog?.kind === 'delete' && (
         <ConfirmDialog
           title={m.k8s.deleteTitle(dialog.cluster.name)}
@@ -233,6 +249,8 @@ function ClusterCard({ cluster, instances, operations, progress, highlighted, on
   const running = nodes.filter((node) => instances.get(node.name)?.status === 'Running').length
   const existing = nodes.filter((node) => instances.has(node.name)).length
   const busy = cluster.phase !== ''
+  // A reset that stopped before the old VMs were all deleted; resuming goes on with the reset.
+  const resetPending = cluster.pending?.wipe === true
   const controlPlaneRunning = instances.get(cluster.controlPlane)?.status === 'Running'
 
   return (
@@ -245,7 +263,9 @@ function ClusterCard({ cluster, instances, operations, progress, highlighted, on
           {componentLabels(m, cluster).map((label) => (
             <Badge key={label} variant="outline">{label}</Badge>
           ))}
-          {cluster.incomplete && !busy && <Badge variant="destructive">{m.k8s.incomplete}</Badge>}
+          {cluster.incomplete && !busy && (
+            <Badge variant="destructive">{resetPending ? m.k8s.resetIncomplete : m.k8s.incomplete}</Badge>
+          )}
         </CardTitle>
         <CardDescription>
           {busy ? (
@@ -264,11 +284,13 @@ function ClusterCard({ cluster, instances, operations, progress, highlighted, on
           {cluster.incomplete && !busy && (
             <Button
               size="sm"
-              title={m.k8s.resumeHint}
-              onClick={() => run(m.k8s.actions.resume(cluster.name), () => ClusterService.Resume(cluster.name))}
+              title={resetPending ? m.k8s.resumeResetHint : m.k8s.resumeHint}
+              onClick={() =>
+                run((resetPending ? m.k8s.actions.reset : m.k8s.actions.resume)(cluster.name), () => ClusterService.Resume(cluster.name))
+              }
             >
               <RotateCwIcon />
-              {m.k8s.resume}
+              {resetPending ? m.k8s.resumeReset : m.k8s.resume}
             </Button>
           )}
           {running < existing && (
@@ -303,6 +325,10 @@ function ClusterCard({ cluster, instances, operations, progress, highlighted, on
                 {m.k8s.addWorkers}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
+              <DropdownMenuItem disabled={busy} onSelect={() => onDialog({ kind: 'reset', cluster })}>
+                <RotateCcwIcon />
+                {m.k8s.reset}
+              </DropdownMenuItem>
               <DropdownMenuItem disabled={busy} onSelect={() => onDialog({ kind: 'forget', cluster })}>
                 {m.k8s.forget}
               </DropdownMenuItem>

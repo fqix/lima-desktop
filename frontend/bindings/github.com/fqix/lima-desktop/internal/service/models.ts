@@ -78,10 +78,11 @@ export interface Cluster {
     "incomplete": boolean;
 
     /**
-     * Pending is only set while Incomplete, see PendingCreate. Clusters created before this
-     * feature existed do not have it.
+     * Pending is only set while Incomplete, Created only once the creation completed; see
+     * CreateSettings. Records written by versions that did not keep these settings have neither.
      */
-    "pending"?: PendingCreate | null;
+    "pending"?: CreateSettings | null;
+    "created"?: CreateSettings | null;
 
     /**
      * What follows is runtime state and is not written to the configuration file.
@@ -197,6 +198,38 @@ export interface CopyRequest {
     "hostPaths": string[] | null;
     "guestPath": string;
     "recursive": boolean;
+}
+
+/**
+ * CreateSettings is the part of a create request that cannot be recovered from the other fields
+ * of the cluster record. While the creation is unfinished it is the Pending of the record, so
+ * that "resume" can add what is missing; once the creation completes it becomes the Created of
+ * the record, so that "reset" can build the cluster again the way it was.
+ */
+export interface CreateSettings {
+    /**
+     * Workers is the total number of workers that was asked for. Only a resume reads it: a
+     * complete cluster has the workers that are registered in it.
+     */
+    "workers": number;
+    "controlPlane": NodeSize;
+
+    /**
+     * ControlPlaneTemplate is the template the control plane is created from; empty means the k8s
+     * template that ships with Lima.
+     */
+    "controlPlaneTemplate": string;
+
+    /**
+     * FlannelVersion, when not empty, overrides the default flannel version of the template.
+     */
+    "flannelVersion": string;
+
+    /**
+     * Wipe is set by a reset until the instances of the cluster are deleted: whatever is left of
+     * them belongs to the cluster that is being thrown away and must not be built upon.
+     */
+    "wipe"?: boolean;
 }
 
 /**
@@ -323,30 +356,6 @@ export interface NodeSize {
     "cpus": number;
     "memoryGiB": number;
     "diskGiB": number;
-}
-
-/**
- * PendingCreate is the part of a create request that cannot be recovered from the other
- * fields. It stays in the cluster record while the creation is unfinished, so that "resume" can
- * add what is missing; it is cleared when the creation completes.
- */
-export interface PendingCreate {
-    /**
-     * Workers is the total number of workers that was asked for.
-     */
-    "workers": number;
-    "controlPlane": NodeSize;
-
-    /**
-     * ControlPlaneTemplate is the template the control plane is created from; empty means the k8s
-     * template that ships with Lima.
-     */
-    "controlPlaneTemplate": string;
-
-    /**
-     * FlannelVersion, when not empty, overrides the default flannel version of the template.
-     */
-    "flannelVersion": string;
 }
 
 /**
