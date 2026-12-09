@@ -146,7 +146,8 @@ install_macos() {
   rm -rf "$old"
   if [ -e "$dest_dir/$other" ]; then
     say "Removing $dest_dir/$other, which this copy replaces"
-    rm -rf "$dest_dir/$other"
+    # :? makes the command fail instead of removing the wrong thing if either part were empty.
+    rm -rf "${dest_dir:?}/${other:?}"
   fi
 
   say ""
