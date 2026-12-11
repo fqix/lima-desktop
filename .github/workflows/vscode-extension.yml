@@ -1,0 +1,86 @@
+name: VS Code extension
+
+# Checks the extension in vscode-extension/ on every platform: types, unit tests, and the
+# integration tests in a real VS Code, then packages the VSIX. vscode-extension-release.yml calls
+# it to build the VSIX it publishes, so that what is published comes from the same pipeline.
+on:
+  push:
+    branches: [main]
+    paths:
+      - vscode-extension/**
+      - .github/workflows/vscode-extension.yml
+  pull_request:
+    paths:
+      - vscode-extension/**
+      - .github/workflows/vscode-extension.yml
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      # One platform failing must not hide the result of the others.
+      fail-fast: false
+      matrix:
+        include:
+          # The integration tests drive a fake limactl, which is a shell script: not on Windows.
+          - { name: macOS, runner: macos-latest, integration: true }
+          - { name: Linux, runner: ubuntu-latest, integration: true, package: true }
+          - { name: Windows, runner: windows-latest }
+    defaults:
+      run:
+        shell: bash
+        working-directory: vscode-extension
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: vscode-extension/package-lock.json
+
+      # Install exactly what package-lock.json says, so that what is tested is what is published.
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Type check
+        run: npm run check
+
+      - name: Unit tests
+        run: npm test
+
+      # The VS Code it runs in is downloaded into .vscode-test by @vscode/test-electron.
+      - name: Integration tests (VS Code)
+        if: matrix.integration && runner.os == 'Linux'
+        run: xvfb-run -a npm run test:integration
+
+      - name: Integration tests (VS Code)
+        if: matrix.integration && runner.os != 'Linux'
+        run: npm run test:integration
+
+      # The extension is plain JavaScript: one VSIX serves every platform, so it is packaged once.
+      - name: Package VSIX
+        if: matrix.package
+        run: npm run package
+
+      - name: Upload VSIX
+        if: matrix.package
+        uses: actions/upload-artifact@v7
+        with:
+          name: lima-desktop-vscode
+          path: vscode-extension/lima-desktop-vscode.vsix
+          if-no-files-found: error
+          retention-days: 14

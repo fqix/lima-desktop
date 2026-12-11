@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+  <!-- A llama head and neck above a host box: a virtual machine on your computer. -->
+  <path d="M8 3.5v3M11 3.5v3"/>
+  <path d="M7 6.5h5.5a1.5 1.5 0 0 1 1.5 1.5v1.5h-3.5V15H7V6.5z"/>
+  <circle cx="10" cy="8.6" r="0.4" fill="currentColor" stroke="none"/>
+  <rect x="3.5" y="15" width="17" height="5.5" rx="1.5"/>
+  <path d="M7 17.75h3"/>
+</svg>

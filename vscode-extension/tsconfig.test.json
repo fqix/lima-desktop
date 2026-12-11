@@ -1,0 +1,10 @@
+{
+  // The unit tests cover the modules that do not import vscode; they are compiled to out/ and
+  // run with node --test.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "noEmit": false
+  },
+  "include": ["src/test"]
+}

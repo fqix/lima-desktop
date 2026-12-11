@@ -1,12 +1,13 @@
 name: Release
 
 # Pushing a tag such as v1.2.3 packages the app for every platform and creates a draft
-# release; review it and publish it by hand on GitHub.
+# release; review it and publish it by hand on GitHub. Tags of the VS Code extension
+# (vscode-v1.2.3) are released by vscode-extension-release.yml instead.
 # The workflow can also be started from the Actions tab to try the packaging: that keeps
 # the packages as workflow artifacts and creates no release.
 on:
   push:
-    tags: ["v*"]
+    tags: ["v[0-9]*"]
   workflow_dispatch:
 
 permissions:

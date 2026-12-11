@@ -35,6 +35,7 @@ Lima Desktop 是 `limactl` 的图形界面：实例的状态一眼可见，创�
 - **磁盘与网络**：对应 `limactl disk` 和 `limactl network`。
 - **诊断与维护**：`limactl info`、sudoers 检查、清理缓存。
 - **中文与英文**：默认跟随系统语言，可以在侧边栏切换。
+- **VS Code 扩展**：在 VS Code 活动栏里管理实例和集群：新建、启停、编辑配置、克隆、重命名、快照，整个集群启停，打开 shell、通过 Remote - SSH 连接，打开带集群 `KUBECONFIG` 的终端。见 [`vscode-extension/`](vscode-extension/README.zh-CN.md)。
 
 <p align="center">
   <img src="docs/images/kubernetes.zh-CN.png" alt="一个 Kubernetes 集群" width="410" />
@@ -181,6 +182,8 @@ wails3 build
 
 推送 `v0.2.0` 这样的标签会触发[发布工作流](.github/workflows/release.yml)：它以标签作为版本号，为 macOS、Linux 和 Windows 打包，并创建一个带有安装包和校验和的草稿 Release。检查安装包没问题后，在 GitHub 上把草稿发布出去。也可以在 Actions 页面手动触发这个工作流，只试跑打包、不创建 Release。
 
+VS Code 扩展单独发布，标签形如 `vscode-v0.1.0`，见[扩展的 README](vscode-extension/README.zh-CN.md#发布)。
+
 安装包的版本号、包标识等元数据来自 `build/config.yml`；`build/` 下各平台的文件由 `wails3 task update:build-assets` 根据它生成。
 
 ### 目录结构
@@ -195,6 +198,7 @@ wails3 build
 | `frontend/e2e/` | 界面端到端测试和它们使用的假 `limactl` |
 | `build/` | Wails 的构建配置、打包文件和应用图标 |
 | `scripts/` | 一键安装脚本 |
+| `vscode-extension/` | VS Code 扩展，是一个独立的 npm 包 |
 
 ## 测试
 

@@ -1,0 +1,81 @@
+#!/bin/sh
+# A fake limactl for the integration tests. The instances are lines "name status protected vmType"
+# in $LIMA_HOME/../state, the snapshots of an instance are lines in $LIMA_HOME/../snapshots.<name>;
+# every call is appended to $LIMA_HOME/../calls.log.
+root=$(dirname "$LIMA_HOME")
+state="$root/state"
+echo "$*" >> "$root/calls.log"
+[ "$1" = "--tty=false" ] && shift
+
+# set_field NAME COLUMN VALUE
+set_field() {
+  awk -v n="$1" -v c="$2" -v v="$3" '$1 == n { $c = v } { print }' "$state" > "$state.tmp" && mv "$state.tmp" "$state"
+}
+add() {
+  echo "$1 Stopped false ${2:-vz}" >> "$state"
+  mkdir -p "$LIMA_HOME/$1"
+  printf 'Host lima-%s\n  Hostname 127.0.0.1\n  Port 60022\n' "$1" > "$LIMA_HOME/$1/ssh.config"
+}
+last() { for a in "$@"; do :; done; echo "$a"; }
+
+case "$1" in
+  --version) echo "limactl version 2.3.1" ;;
+  info)
+    printf '{"templates":[{"name":"default","location":"%s/templates/default.yaml"},{"name":"docker","location":"%s/templates/docker.yaml"},{"name":"_images/ubuntu","location":"%s/templates/_images/ubuntu.yaml"}],"defaultTemplate":{"cpus":4,"memory":"4GiB","disk":"100GiB"}}\n' "$root" "$root" "$root" ;;
+  list)
+    while read -r n st pr vm; do
+      printf '{"name":"%s","status":"%s","dir":"%s/%s","vmType":"%s","arch":"aarch64","cpus":2,"memory":4294967296,"disk":107374182400,"sshLocalPort":60022,"sshConfigFile":"%s/%s/ssh.config","protected":%s,"config":{"big":true}}\n' \
+        "$n" "$st" "$LIMA_HOME" "$n" "${vm:-vz}" "$LIMA_HOME" "$n" "$pr"
+    done < "$state" ;;
+  watch)
+    echo "Watching for events..."
+    while :; do sleep 3600; done ;;
+  create)
+    for a in "$@"; do case "$a" in --name=*) add "${a#--name=}" ;; esac; done ;;
+  start)
+    n=$(last "$@")
+    for i in 1 2 3; do
+      echo "time=\"t\" level=info msg=\"[hostagent] Waiting for the essential requirement $i of 3\"" >&2
+      sleep 0.3
+    done
+    set_field "$n" 2 Running
+    echo 'time="t" level=info msg="READY."' >&2 ;;
+  stop)
+    n=$(last "$@")
+    sleep 0.3
+    set_field "$n" 2 Stopped ;;
+  restart)
+    set_field "$(last "$@")" 2 Running ;;
+  delete)
+    n=$(last "$@")
+    awk -v n="$n" '$1 != n' "$state" > "$state.tmp" && mv "$state.tmp" "$state"
+    rm -rf "${LIMA_HOME:?}/$n" ;;
+  clone) add "$3" ;;
+  rename)
+    set_field "$2" 1 "$3"
+    mv "$LIMA_HOME/$2" "$LIMA_HOME/$3" ;;
+  protect) set_field "$2" 3 true ;;
+  unprotect) set_field "$2" 3 false ;;
+  edit) ;;
+  snapshot)
+    n=$(last "$@")
+    snaps="$root/snapshots.$n"
+    touch "$snaps"
+    tag=""
+    for a in "$@"; do case "$a" in --tag=*) tag="${a#--tag=}" ;; esac; done
+    case "$2" in
+      list) cat "$snaps" ;;
+      create) echo "$tag" >> "$snaps" ;;
+      apply) grep -qx "$tag" "$snaps" || { echo "no snapshot $tag" >&2; exit 1; } ;;
+      delete) grep -vx "$tag" "$snaps" > "$snaps.tmp"; mv "$snaps.tmp" "$snaps" ;;
+    esac ;;
+  shell)
+    case "$*" in
+      *kubectl*) printf 'NAME     STATUS   ROLES           AGE\nk8s-cp   Ready    control-plane   1d\n' ;;
+      *--workdir*) echo /home/tester.linux ;;
+      *) exec sh -i ;;
+    esac ;;
+  *)
+    echo "fake limactl: unsupported command $1" >&2
+    exit 1 ;;
+esac
