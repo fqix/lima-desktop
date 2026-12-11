@@ -61,7 +61,24 @@ npm run package   # 生成 lima-desktop-vscode.vsix
 
 标签会触发 [`vscode-extension-release.yml`](../.github/workflows/vscode-extension-release.yml)：重新跑一遍 CI，核对标签和 `package.json` 的版本号，把 VSIX 发布到 VS Code Marketplace 和 Open VSX，并创建附带 VSIX 和更新日志的 GitHub Release。这个 Release 不会被标为 latest，因为桌面版的安装脚本和更新检查读的是 latest release。
 
-发布不需要保存任何 token，但仓库需要先配置一次：
+发布失败的原因如果在仓库之外（Azure 或 Open VSX 的配置、secret、网络），修好后重跑失败的任务即可：`gh run rerun <run id> --failed`。重跑会沿用第一次打出的 VSIX，两个发布步骤遇到商店里已有的版本会跳过。这个 artifact 只保留 14 天，过期后要重新推送标签。重跑时检出的仍是打标签的那个提交，所以原因在仓库里（`CHANGELOG.md`、`package.json`、工作流）时，要先提交修复，删掉标签，再在新提交上重新推送。
 
-- 一个名为 `marketplace-publish` 的环境，里面放 `AZURE_CLIENT_ID` 和 `AZURE_TENANT_ID` 两个 secret。它们对应的托管身份要是 Marketplace 上 `fqix` 发布者的成员，并为 `repo:fqix/lima-desktop:environment:marketplace-publish` 配置联邦凭据。
-- 在 open-vsx.org 上为 `fqix` 命名空间开启来自 `fqix/lima-desktop`、工作流 `vscode-extension-release.yml`、环境 `marketplace-publish` 的 trusted publishing。
+### 一次性配置
+
+发布不需要保存任何 token，但需要先配置一次：
+
+- **Marketplace**：在仓库或 `marketplace-publish` 环境里放 `AZURE_CLIENT_ID` 和 `AZURE_TENANT_ID` 两个 secret，对应的托管身份要是 Marketplace 上 `fqix` 发布者的成员。给这个身份添加联合凭据时，方案选「其他」，这样才能原样填写使用者标识符：
+  - 颁发者 `https://token.actions.githubusercontent.com`，受众 `api://AzureADTokenExchange`；
+  - 使用者标识符 `repo:fqix@10048504/lima-desktop@1484384613:environment:marketplace-publish`。这个仓库的 subject 里带有账号和仓库的数字 ID，写成 `repo:fqix/lima-desktop:...` 的凭据匹配不上。「Sign in to Azure」这一步的日志会打印实际的 subject。
+- **环境**：`marketplace-publish` 不存在时，GitHub 会在第一次运行时自动创建。想每次发布前人工批准，可以给它加上 Required reviewers。
+- **Open VSX**：trusted publisher 按扩展登记，而且只能给已经存在的扩展登记，所以第一次发版会在「Publish to Open VSX」这一步失败。之后：
+  1. 用 `fqix` 命名空间成员账号的个人 access token，手动发布这个版本。这个命名空间已经存在；换到别处时，先用 `npx ovsx@1.2.0 create-namespace <名称>` 创建。用发版运行打出的 VSIX：
+
+     ```bash
+     gh run download <run id> --repo fqix/lima-desktop -n lima-desktop-vscode -D /tmp/vsix
+     printf 'OVSX_PAT: '; read -rs OVSX_PAT; echo; export OVSX_PAT
+     npx --yes ovsx@1.2.0 publish /tmp/vsix/lima-desktop-vscode.vsix
+     ```
+
+  2. 在 [open-vsx.org/user-settings/trusted-publishers](https://open-vsx.org/user-settings/trusted-publishers) 为 `fqix.lima-desktop-vscode` 登记：仓库 `fqix/lima-desktop`，工作流 `vscode-extension-release.yml`，环境 `marketplace-publish`。
+  3. 重跑发版运行里失败的任务，这次会创建 GitHub Release。

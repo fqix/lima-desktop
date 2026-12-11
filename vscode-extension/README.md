@@ -89,11 +89,42 @@ Marketplace and Open VSX, and creates a GitHub release with the VSIX and the cha
 That release is never marked as the latest one, because the install scripts and the update check
 of the desktop app read the latest release.
 
-Publishing needs no stored token, but this setup on the repository once:
+If the release fails for a reason outside the repository (the Azure or Open VSX setup, a secret,
+the network), fix it and re-run the failed job: `gh run rerun <run id> --failed`. The VSIX built
+by the first attempt is reused, and both publish steps skip a version that is already in their
+store. The artifact is kept for 14 days; after that, push the tag again. A re-run checks out the
+tagged commit again, so for a cause in the repository (`CHANGELOG.md`, `package.json`, the
+workflow) commit the fix, delete the tag and push it again on the new commit.
 
-- An environment named `marketplace-publish`, with the secrets `AZURE_CLIENT_ID` and
-  `AZURE_TENANT_ID` of a managed identity that is a member of the `fqix` publisher on the
-  Marketplace, and a federated credential on that identity for
-  `repo:fqix/lima-desktop:environment:marketplace-publish`.
-- On open-vsx.org, trusted publishing for the `fqix` namespace from `fqix/lima-desktop`, workflow
-  `vscode-extension-release.yml`, environment `marketplace-publish`.
+### One-time setup
+
+Publishing needs no stored token, but this setup once:
+
+- **Marketplace.** The secrets `AZURE_CLIENT_ID` and `AZURE_TENANT_ID` (on the repository or on
+  the `marketplace-publish` environment) of a managed identity that is a member of the `fqix`
+  publisher. The identity needs a federated credential, added with the scenario "Other" so that
+  the subject can be entered exactly:
+  - issuer `https://token.actions.githubusercontent.com`, audience `api://AzureADTokenExchange`;
+  - subject `repo:fqix@10048504/lima-desktop@1484384613:environment:marketplace-publish`. GitHub
+    puts the numeric IDs of the owner and the repository into the subject of this repository; a
+    credential for `repo:fqix/lima-desktop:...` does not match. The "Sign in to Azure" step logs
+    the subject it presents.
+- **Environment.** GitHub creates `marketplace-publish` on the first run if it does not exist.
+  Add required reviewers to it to approve every publish by hand.
+- **Open VSX.** Trusted publishers are registered per extension, and only for one that exists,
+  so the first release fails at "Publish to Open VSX". Then:
+  1. Publish that version by hand with a personal access token of an account that is a member of
+     the `fqix` namespace (it exists already; elsewhere create it first with
+     `npx ovsx@1.2.0 create-namespace <name>`), using the VSIX of the release run:
+
+     ```bash
+     gh run download <run id> --repo fqix/lima-desktop -n lima-desktop-vscode -D /tmp/vsix
+     printf 'OVSX_PAT: '; read -rs OVSX_PAT; echo; export OVSX_PAT
+     npx --yes ovsx@1.2.0 publish /tmp/vsix/lima-desktop-vscode.vsix
+     ```
+
+  2. Register the trusted publisher for `fqix.lima-desktop-vscode` at
+     [open-vsx.org/user-settings/trusted-publishers](https://open-vsx.org/user-settings/trusted-publishers):
+     repository `fqix/lima-desktop`, workflow `vscode-extension-release.yml`, environment
+     `marketplace-publish`.
+  3. Re-run the failed job of the release run, which then creates the GitHub release.
