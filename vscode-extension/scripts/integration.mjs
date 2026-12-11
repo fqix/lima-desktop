@@ -126,6 +126,13 @@ const child = spawn(
     `--extensionDevelopmentPath=${extDir}`,
     `--extensionTestsPath=${path.join(extDir, 'out', 'integration', 'suite.js')}`,
     '--locale=en',
+    // The flags @vscode/test-electron passes on every platform, here too: the Chromium sandboxes
+    // cannot start on CI runners (microsoft/vscode#84238, microsoft/vscode-test#221), and a test
+    // run must not update itself. The profile is a throwaway one with only the extension in it.
+    '--no-sandbox',
+    '--disable-gpu-sandbox',
+    '--disable-updates',
+    '--no-cached-data',
     '--disable-extensions',
     '--disable-workspace-trust',
     '--skip-welcome',
@@ -139,29 +146,51 @@ const child = spawn(
   },
 );
 const log = fs.createWriteStream(path.join(root, 'vscode.log'));
+const suiteLine = /^it\| (.*)$/;
 for (const stream of [child.stdout, child.stderr]) {
-  stream.on('data', (chunk) => {
-    log.write(chunk);
-    // The lines of the suite; the rest of what VS Code prints goes to the log only.
-    for (const line of chunk.toString().split('\n')) {
-      const m = /^it\| (.*)$/.exec(line);
+  // A chunk can end in the middle of a line; the unfinished part waits for the next chunk.
+  let pending = '';
+  const printSuiteLines = (text) => {
+    for (const line of text.split('\n')) {
+      const m = suiteLine.exec(line);
       if (m) {
         console.log(`    ${m[1]}`);
       }
     }
+  };
+  stream.on('data', (chunk) => {
+    log.write(chunk);
+    // The lines of the suite; the rest of what VS Code prints goes to the log only.
+    const text = pending + chunk.toString();
+    const end = text.lastIndexOf('\n');
+    pending = text.slice(end + 1);
+    printSuiteLines(text.slice(0, end + 1));
   });
+  stream.on('close', () => printSuiteLines(pending));
 }
-// 'exit' and not 'close': the crash reporter VS Code starts can outlive it and keep the pipes open.
-const code = await new Promise((resolve) => child.on('exit', (c) => resolve(c)));
+// 'exit' and not 'close': the crash reporter VS Code starts can outlive it and keep the pipes
+// open. 'error': VS Code could not be started at all.
+const [code, signal, startError] = await new Promise((resolve) => {
+  child.on('exit', (c, s) => resolve([c, s, undefined]));
+  child.on('error', (err) => resolve([null, null, err]));
+});
 // Give the last lines a moment to arrive, then stop reading.
 await new Promise((r) => setTimeout(r, 500));
 child.stdout.destroy();
 child.stderr.destroy();
-log.end();
+await new Promise((resolve) => log.end(resolve));
 if (code === 0) {
   console.log(`[3/3] ✅ run the tests in VS Code  ${elapsed()}`);
 } else {
-  console.log(`[3/3] ❌ run the tests in VS Code (exit code ${code})  ${elapsed()}`);
+  const reason = startError ? `could not start ${bin}: ${startError.message}` : `exit code ${code}${signal ? `, signal ${signal}` : ''}`;
+  console.log(`[3/3] ❌ run the tests in VS Code (${reason})  ${elapsed()}`);
   console.log(`📄 ${path.join(root, 'vscode.log')}`);
+  // The end of what VS Code printed, so that a failure in CI can be read without the file. The
+  // lines of the suite are left out: they were printed above.
+  const lines = fs
+    .readFileSync(path.join(root, 'vscode.log'), 'utf8')
+    .split('\n')
+    .filter((l) => l.trim() !== '' && !suiteLine.test(l));
+  console.log(lines.slice(-40).join('\n'));
 }
 process.exit(code ?? 1);
