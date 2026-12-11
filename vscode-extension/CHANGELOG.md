@@ -6,6 +6,10 @@ All notable changes to the VS Code extension are recorded here, in the format of
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-11
+
+First release.
+
 ### Added
 
 - Instances and Kubernetes Clusters views in the activity bar, kept up to date with
