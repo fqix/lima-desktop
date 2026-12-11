@@ -17,13 +17,15 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
   <img src="https://img.shields.io/github/go-mod/go-version/fqix/lima-desktop" alt="Go version" />
   <img src="https://img.shields.io/badge/platform-macOS-lightgrey.svg" alt="Platform: macOS" />
+  <a href="https://marketplace.visualstudio.com/items?itemName=fqix.lima-desktop-vscode"><img src="https://vsmarketplacebadges.dev/version-short/fqix.lima-desktop-vscode.svg?label=VS%20Code%20Marketplace" alt="VS Code Marketplace" /></a>
+  <a href="https://open-vsx.org/extension/fqix/lima-desktop-vscode"><img src="https://img.shields.io/open-vsx/v/fqix/lima-desktop-vscode?label=Open%20VSX" alt="Open VSX" /></a>
 </p>
 
 <p align="center">
   <img src="docs/images/instances.zh-CN.png" alt="实例列表" width="820" />
 </p>
 
-Lima Desktop 是 `limactl` 的图形界面：实例的状态一眼可见，创建虚拟机有向导，启动过程能看到进度和日志，还能把几台虚拟机组成一个 Kubernetes 集群来管理。
+Lima Desktop 是 `limactl` 的图形界面：实例的状态一眼可见，创建虚拟机有向导，启动过程能看到进度和日志，还能把几台虚拟机组成一个 Kubernetes 集群来管理。另有 [VS Code 扩展](#vs-code-扩展)，在编辑器里管理同样的实例和集群。
 
 应用本身不保存虚拟机的任何状态，所有操作都通过本机的 `limactl` 完成，和命令行可以混用。
 
@@ -35,7 +37,7 @@ Lima Desktop 是 `limactl` 的图形界面：实例的状态一眼可见，创�
 - **磁盘与网络**：对应 `limactl disk` 和 `limactl network`。
 - **诊断与维护**：`limactl info`、sudoers 检查、清理缓存。
 - **中文与英文**：默认跟随系统语言，可以在侧边栏切换。
-- **VS Code 扩展**：在 VS Code 活动栏里管理实例和集群：新建、启停、编辑配置、克隆、重命名、快照，整个集群启停，打开 shell、通过 Remote - SSH 连接，打开带集群 `KUBECONFIG` 的终端。见 [`vscode-extension/`](vscode-extension/README.zh-CN.md)。
+- **VS Code 扩展**：在 VS Code 活动栏里管理实例和集群：新建、启停、编辑配置、克隆、重命名、快照，整个集群启停，打开 shell、通过 Remote - SSH 连接，打开带集群 `KUBECONFIG` 的终端。见 [VS Code 扩展](#vs-code-扩展)。
 
 <p align="center">
   <img src="docs/images/kubernetes.zh-CN.png" alt="一个 Kubernetes 集群" width="410" />
@@ -95,6 +97,16 @@ macOS 的安装包只做了临时签名，没有经过公证，所以第一次�
 ```bash
 xattr -dr com.apple.quarantine "/Applications/Lima Desktop.app"
 ```
+
+### VS Code 扩展
+
+**Lima Desktop for VS Code** 把实例和集群放进 VS Code 的活动栏。可以从 [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=fqix.lima-desktop-vscode) 安装；VSCodium、Cursor 等基于 VS Code 的编辑器可以从 [Open VSX](https://open-vsx.org/extension/fqix/lima-desktop-vscode) 安装。也可以用命令行安装（在这些编辑器里把 `code` 换成 `codium` 或 `cursor`）：
+
+```bash
+code --install-extension fqix.lima-desktop-vscode
+```
+
+每个 [`vscode-v*` Release](https://github.com/fqix/lima-desktop/releases?q=vscode-v&expanded=true) 也附带了 VSIX 文件。扩展需要 VS Code 1.90 或更高版本和 `limactl`，不装桌面应用也能用；它显示的集群是在桌面应用里创建的那些。连接实例还需要 Remote - SSH（VSCodium 用 Open Remote - SSH）。功能、设置和开发说明见[扩展的 README](vscode-extension/README.zh-CN.md)。
 
 ### 从源码构建
 
@@ -231,6 +243,12 @@ wails3 task test:e2e K8S=true IMAGE_REPOSITORY=registry.cn-hangzhou.aliyuncs.com
 ```
 
 这类测试如果被中途杀掉，临时的 `LIMA_HOME` 会留下来；`internal/service/e2e_test.go` 开头的注释说明了怎样清理。
+
+VS Code 扩展在 `vscode-extension/` 里有自己的测试：单元测试，以及在真实 VS Code 里对着假 `limactl` 跑的集成测试（macOS 和 Linux；没有图形界面的 Linux 上要用 `xvfb-run -a` 运行）。CI 还会做类型检查：
+
+```bash
+(cd vscode-extension && npm ci && npm run check && npm test && npm run test:integration)
+```
 
 ## 参与贡献
 

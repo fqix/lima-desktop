@@ -17,13 +17,15 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
   <img src="https://img.shields.io/github/go-mod/go-version/fqix/lima-desktop" alt="Go version" />
   <img src="https://img.shields.io/badge/platform-macOS-lightgrey.svg" alt="Platform: macOS" />
+  <a href="https://marketplace.visualstudio.com/items?itemName=fqix.lima-desktop-vscode"><img src="https://vsmarketplacebadges.dev/version-short/fqix.lima-desktop-vscode.svg?label=VS%20Code%20Marketplace" alt="VS Code Marketplace" /></a>
+  <a href="https://open-vsx.org/extension/fqix/lima-desktop-vscode"><img src="https://img.shields.io/open-vsx/v/fqix/lima-desktop-vscode?label=Open%20VSX" alt="Open VSX" /></a>
 </p>
 
 <p align="center">
   <img src="docs/images/instances.png" alt="Instance list" width="820" />
 </p>
 
-Lima Desktop is a graphical front end for `limactl`. Instance state is visible at a glance, creating a VM is a guided wizard, starting one shows its progress and logs, and several VMs can be grouped and managed as one Kubernetes cluster.
+Lima Desktop is a graphical front end for `limactl`. Instance state is visible at a glance, creating a VM is a guided wizard, starting one shows its progress and logs, and several VMs can be grouped and managed as one Kubernetes cluster. A [VS Code extension](#vs-code-extension) brings the same instances and clusters into the editor.
 
 The app keeps no VM state of its own. Everything goes through the `limactl` on your machine, so you can mix it freely with the command line.
 
@@ -35,7 +37,7 @@ The app keeps no VM state of its own. Everything goes through the `limactl` on y
 - **Disks and networks** – the equivalents of `limactl disk` and `limactl network`.
 - **Diagnostics** – `limactl info`, the sudoers check and cache pruning.
 - **English and Chinese** – follows the system language and can be switched from the sidebar.
-- **VS Code extension** – the instances and clusters in the VS Code activity bar: create, start, stop, edit, clone, rename and snapshot instances, start and stop clusters, open a shell, connect with Remote - SSH and open a terminal with a cluster's `KUBECONFIG`. See [`vscode-extension/`](vscode-extension/README.md).
+- **VS Code extension** – the instances and clusters in the VS Code activity bar: create, start, stop, edit, clone, rename and snapshot instances, start and stop clusters, open a shell, connect with Remote - SSH and open a terminal with a cluster's `KUBECONFIG`. See [VS Code extension](#vs-code-extension).
 
 <p align="center">
   <img src="docs/images/kubernetes.png" alt="A Kubernetes cluster" width="410" />
@@ -95,6 +97,16 @@ The macOS builds are signed ad hoc and not notarized, so macOS blocks the first 
 ```bash
 xattr -dr com.apple.quarantine "/Applications/Lima Desktop.app"
 ```
+
+### VS Code extension
+
+**Lima Desktop for VS Code** puts the instances and the clusters in the activity bar of VS Code. Install it from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=fqix.lima-desktop-vscode), or from [Open VSX](https://open-vsx.org/extension/fqix/lima-desktop-vscode) for VSCodium, Cursor and other editors built on VS Code. From the command line (`codium` or `cursor` instead of `code` for those):
+
+```bash
+code --install-extension fqix.lima-desktop-vscode
+```
+
+The VSIX is also attached to every [`vscode-v*` release](https://github.com/fqix/lima-desktop/releases?q=vscode-v&expanded=true). It needs VS Code 1.90 or later and `limactl`, and works without the app; the clusters it shows are the ones created in the app. Connecting to an instance needs Remote - SSH (Open Remote - SSH in VSCodium). Its features, settings and development are described in [its README](vscode-extension/README.md).
 
 ### Build from source
 
@@ -231,6 +243,12 @@ wails3 task test:e2e K8S=true IMAGE_REPOSITORY=registry.example.com/k8s
 ```
 
 If such a run is killed half way, its temporary `LIMA_HOME` is left behind; the comment at the top of `internal/service/e2e_test.go` explains how to clean it up.
+
+The VS Code extension has its own tests in `vscode-extension/`: unit tests, and integration tests that run in a real VS Code against a fake `limactl` (macOS and Linux; on Linux without a display, run them under `xvfb-run -a`). CI also runs the type check:
+
+```bash
+(cd vscode-extension && npm ci && npm run check && npm test && npm run test:integration)
+```
 
 ## Contributing
 
