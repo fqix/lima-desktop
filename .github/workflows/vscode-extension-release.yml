@@ -1,0 +1,120 @@
+name: VS Code extension release
+
+# Pushing a tag such as vscode-v0.1.0 tests and packages the extension (vscode-extension.yml),
+# publishes it to the VS Code Marketplace and Open VSX, and creates a GitHub release with the
+# VSIX attached.
+#
+# The release is never marked as the latest one: the install scripts and the update check of
+# the desktop app read /releases/latest and must keep finding the app there.
+on:
+  push:
+    tags: ['vscode-v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vscode-extension-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    uses: ./.github/workflows/vscode-extension.yml
+
+  publish:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The federated credentials of the Marketplace identity and the trusted publisher on Open VSX
+    # are bound to this environment.
+    environment: marketplace-publish
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Check the tag against package.json
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="$(node -p "require('./vscode-extension/package.json').version")"
+          if [ "$version" != "${TAG#vscode-v}" ]; then
+            echo "::error::tag $TAG does not match version $version in vscode-extension/package.json"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # The section of CHANGELOG.md for this version ("## [1.2.3] - date") becomes the release
+      # notes; a version without one is not released.
+      - name: Read the release notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          awk -v v="$VERSION" '
+            /^## / { if (found) exit; h = $2; gsub(/[][]/, "", h); found = (h == v); next }
+            found { print }
+          ' vscode-extension/CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            echo "::error::vscode-extension/CHANGELOG.md has no section for $VERSION"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/notes.md"
+
+      - name: Download the VSIX
+        uses: actions/download-artifact@v8
+        with:
+          name: lima-desktop-vscode
+          path: dist
+
+      # The Marketplace takes a managed identity through workload identity federation, so no
+      # personal access token is stored.
+      - name: Sign in to Azure
+        # A third-party action in the job holding the publishing identity: pinned to a commit so
+        # that a moved tag cannot publish as us. (v3)
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+
+      # Exact versions: npx resolves at run time, and a floating version would run code published
+      # after this workflow was reviewed, with the publishing credentials in scope.
+      # --skip-duplicate here and below: a re-run after a later step failed must get past the
+      # versions already published.
+      - name: Publish to the VS Code Marketplace
+        run: npx --yes @vscode/vsce@3.9.2 publish --azure-credential --skip-duplicate --packagePath dist/lima-desktop-vscode.vsix
+
+      # Trusted publishing exchanges the OIDC token of this job for a short-lived Open VSX token.
+      # The registration on open-vsx.org pins fqix/lima-desktop, this workflow file and the
+      # marketplace-publish environment. --trusted-publishing fails instead of falling back when
+      # no ID token is available.
+      - name: Publish to Open VSX
+        run: npx --yes ovsx@1.2.0 publish --trusted-publishing --skip-duplicate --packagePath dist/lima-desktop-vscode.vsix
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          cp dist/lima-desktop-vscode.vsix "dist/lima-desktop-vscode-$VERSION.vsix"
+          # On a re-run the release may exist already: then only the VSIX is replaced.
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" "dist/lima-desktop-vscode-$VERSION.vsix" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" "dist/lima-desktop-vscode-$VERSION.vsix" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Lima Desktop for VS Code $VERSION" \
+              --notes-file "$RUNNER_TEMP/notes.md" \
+              --latest=false \
+              --verify-tag
+          fi

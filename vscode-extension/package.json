@@ -1,0 +1,446 @@
+{
+  "name": "lima-desktop-vscode",
+  "displayName": "Lima Desktop",
+  "description": "%extension.description%",
+  "version": "0.1.0",
+  "publisher": "fqix",
+  "private": true,
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/fqix/lima-desktop.git",
+    "directory": "vscode-extension"
+  },
+  "homepage": "https://github.com/fqix/lima-desktop/tree/main/vscode-extension",
+  "bugs": "https://github.com/fqix/lima-desktop/issues",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "lima",
+    "limactl",
+    "virtual machine",
+    "kubernetes",
+    "remote-ssh"
+  ],
+  "extensionKind": [
+    "ui"
+  ],
+  "main": "./dist/extension.js",
+  "l10n": "./l10n",
+  "activationEvents": [],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "lima",
+          "title": "%container.title%",
+          "icon": "media/lima.svg"
+        }
+      ]
+    },
+    "views": {
+      "lima": [
+        {
+          "id": "lima.instances",
+          "name": "%view.instances%"
+        },
+        {
+          "id": "lima.clusters",
+          "name": "%view.clusters%"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "lima.instances",
+        "contents": "%welcome.limactlMissing%",
+        "when": "lima.limactlMissing"
+      },
+      {
+        "view": "lima.instances",
+        "contents": "%welcome.noInstances%",
+        "when": "!lima.limactlMissing && lima.loaded"
+      },
+      {
+        "view": "lima.clusters",
+        "contents": "%welcome.noClusters%",
+        "when": "lima.loaded"
+      }
+    ],
+    "commands": [
+      {
+        "command": "lima.create",
+        "title": "%command.create%",
+        "category": "Lima",
+        "icon": "$(add)"
+      },
+      {
+        "command": "lima.refresh",
+        "title": "%command.refresh%",
+        "category": "Lima",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "lima.openDesktopApp",
+        "title": "%command.openDesktopApp%",
+        "category": "Lima",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "lima.showOutput",
+        "title": "%command.showOutput%",
+        "category": "Lima",
+        "icon": "$(output)"
+      },
+      {
+        "command": "lima.start",
+        "title": "%command.start%",
+        "category": "Lima",
+        "icon": "$(debug-start)"
+      },
+      {
+        "command": "lima.stop",
+        "title": "%command.stop%",
+        "category": "Lima",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "lima.forceStop",
+        "title": "%command.forceStop%",
+        "category": "Lima"
+      },
+      {
+        "command": "lima.restart",
+        "title": "%command.restart%",
+        "category": "Lima",
+        "icon": "$(debug-restart)"
+      },
+      {
+        "command": "lima.delete",
+        "title": "%command.delete%",
+        "category": "Lima",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "lima.editConfig",
+        "title": "%command.editConfig%",
+        "category": "Lima"
+      },
+      {
+        "command": "lima.clone",
+        "title": "%command.clone%",
+        "category": "Lima"
+      },
+      {
+        "command": "lima.rename",
+        "title": "%command.rename%",
+        "category": "Lima"
+      },
+      {
+        "command": "lima.snapshots",
+        "title": "%command.snapshots%",
+        "category": "Lima"
+      },
+      {
+        "command": "lima.protect",
+        "title": "%command.protect%",
+        "category": "Lima"
+      },
+      {
+        "command": "lima.unprotect",
+        "title": "%command.unprotect%",
+        "category": "Lima"
+      },
+      {
+        "command": "lima.openShell",
+        "title": "%command.openShell%",
+        "category": "Lima",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "lima.connectRemote",
+        "title": "%command.connectRemote%",
+        "category": "Lima",
+        "icon": "$(remote)"
+      },
+      {
+        "command": "lima.connectRemoteNewWindow",
+        "title": "%command.connectRemoteNewWindow%",
+        "category": "Lima",
+        "icon": "$(empty-window)"
+      },
+      {
+        "command": "lima.copySshCommand",
+        "title": "%command.copySshCommand%",
+        "category": "Lima"
+      },
+      {
+        "command": "lima.openConfig",
+        "title": "%command.openConfig%",
+        "category": "Lima"
+      },
+      {
+        "command": "lima.openLog",
+        "title": "%command.openLog%",
+        "category": "Lima"
+      },
+      {
+        "command": "lima.cluster.start",
+        "title": "%command.cluster.start%",
+        "category": "Lima",
+        "icon": "$(debug-start)"
+      },
+      {
+        "command": "lima.cluster.stop",
+        "title": "%command.cluster.stop%",
+        "category": "Lima",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "lima.cluster.showNodes",
+        "title": "%command.cluster.showNodes%",
+        "category": "Lima",
+        "icon": "$(list-flat)"
+      },
+      {
+        "command": "lima.cluster.openTerminal",
+        "title": "%command.cluster.openTerminal%",
+        "category": "Lima",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "lima.cluster.copyKubeconfigPath",
+        "title": "%command.cluster.copyKubeconfigPath%",
+        "category": "Lima"
+      },
+      {
+        "command": "lima.cluster.openKubeconfig",
+        "title": "%command.cluster.openKubeconfig%",
+        "category": "Lima"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "lima.create",
+          "when": "view == lima.instances",
+          "group": "navigation@0"
+        },
+        {
+          "command": "lima.refresh",
+          "when": "view == lima.instances || view == lima.clusters",
+          "group": "navigation@1"
+        },
+        {
+          "command": "lima.openDesktopApp",
+          "when": "view == lima.instances || view == lima.clusters",
+          "group": "navigation@2"
+        },
+        {
+          "command": "lima.showOutput",
+          "when": "view == lima.instances || view == lima.clusters",
+          "group": "more@1"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "lima.start",
+          "when": "viewItem =~ /^instance\\.(stopped|broken)\\b/",
+          "group": "inline@1"
+        },
+        {
+          "command": "lima.connectRemote",
+          "when": "viewItem =~ /^instance\\.running\\b/",
+          "group": "inline@1"
+        },
+        {
+          "command": "lima.openShell",
+          "when": "viewItem =~ /^instance\\.running\\b/",
+          "group": "inline@2"
+        },
+        {
+          "command": "lima.stop",
+          "when": "viewItem =~ /^instance\\.running\\b/",
+          "group": "inline@3"
+        },
+        {
+          "command": "lima.connectRemote",
+          "when": "viewItem =~ /^instance\\.running\\b/",
+          "group": "1_connect@1"
+        },
+        {
+          "command": "lima.connectRemoteNewWindow",
+          "when": "viewItem =~ /^instance\\.running\\b/",
+          "group": "1_connect@2"
+        },
+        {
+          "command": "lima.openShell",
+          "when": "viewItem =~ /^instance\\.running\\b/",
+          "group": "1_connect@3"
+        },
+        {
+          "command": "lima.copySshCommand",
+          "when": "viewItem =~ /^instance\\.running\\b/",
+          "group": "1_connect@4"
+        },
+        {
+          "command": "lima.start",
+          "when": "viewItem =~ /^instance\\.(stopped|broken)\\b/",
+          "group": "2_lifecycle@1"
+        },
+        {
+          "command": "lima.stop",
+          "when": "viewItem =~ /^instance\\.running\\b/",
+          "group": "2_lifecycle@2"
+        },
+        {
+          "command": "lima.forceStop",
+          "when": "viewItem =~ /^instance\\.(running|broken)\\b/",
+          "group": "2_lifecycle@3"
+        },
+        {
+          "command": "lima.restart",
+          "when": "viewItem =~ /^instance\\.running\\b/",
+          "group": "2_lifecycle@4"
+        },
+        {
+          "command": "lima.openConfig",
+          "when": "viewItem =~ /^instance\\./",
+          "group": "3_files@1"
+        },
+        {
+          "command": "lima.openLog",
+          "when": "viewItem =~ /^instance\\./",
+          "group": "3_files@2"
+        },
+        {
+          "command": "lima.editConfig",
+          "when": "viewItem =~ /^instance\\.stopped\\b/",
+          "group": "4_manage@1"
+        },
+        {
+          "command": "lima.clone",
+          "when": "viewItem =~ /^instance\\.stopped(\\.protected)?$/",
+          "group": "4_manage@2"
+        },
+        {
+          "command": "lima.rename",
+          "when": "viewItem =~ /^instance\\.stopped(\\.protected)?$/",
+          "group": "4_manage@3"
+        },
+        {
+          "command": "lima.snapshots",
+          "when": "viewItem =~ /^instance\\.(running|stopped)\\b/",
+          "group": "4_manage@4"
+        },
+        {
+          "command": "lima.protect",
+          "when": "viewItem =~ /^instance\\.(running|stopped|broken|other)(\\.cluster)?$/",
+          "group": "4_manage@5"
+        },
+        {
+          "command": "lima.unprotect",
+          "when": "viewItem =~ /^instance\\.\\w+\\.protected\\b/",
+          "group": "4_manage@6"
+        },
+        {
+          "command": "lima.delete",
+          "when": "viewItem =~ /^instance\\.(running|stopped|broken|other)$/",
+          "group": "9_delete@1"
+        },
+        {
+          "command": "lima.cluster.start",
+          "when": "viewItem =~ /^cluster\\.(stopped|partial)$/",
+          "group": "inline@0"
+        },
+        {
+          "command": "lima.cluster.stop",
+          "when": "viewItem =~ /^cluster\\.(running|partial)$/",
+          "group": "inline@0"
+        },
+        {
+          "command": "lima.cluster.start",
+          "when": "viewItem =~ /^cluster\\.(stopped|partial)$/",
+          "group": "0_lifecycle@1"
+        },
+        {
+          "command": "lima.cluster.stop",
+          "when": "viewItem =~ /^cluster\\.(running|partial)$/",
+          "group": "0_lifecycle@2"
+        },
+        {
+          "command": "lima.cluster.showNodes",
+          "when": "viewItem =~ /^cluster\\.(running|partial)$/",
+          "group": "1_kube@0"
+        },
+        {
+          "command": "lima.cluster.openTerminal",
+          "when": "viewItem =~ /^cluster\\b/",
+          "group": "inline@1"
+        },
+        {
+          "command": "lima.cluster.openTerminal",
+          "when": "viewItem =~ /^cluster\\b/",
+          "group": "1_kube@1"
+        },
+        {
+          "command": "lima.cluster.copyKubeconfigPath",
+          "when": "viewItem =~ /^cluster\\b/",
+          "group": "1_kube@2"
+        },
+        {
+          "command": "lima.cluster.openKubeconfig",
+          "when": "viewItem =~ /^cluster\\b/",
+          "group": "1_kube@3"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Lima",
+      "properties": {
+        "lima.limactlPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "%config.limactlPath%"
+        },
+        "lima.remote.defaultFolder": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "%config.remote.defaultFolder%"
+        },
+        "lima.desktopApp.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "%config.desktopApp.path%"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "check": "tsc -p . --noEmit",
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "pretest": "tsc -p tsconfig.test.json",
+    "test": "node --test \"out/test/*.test.js\"",
+    "test:integration": "node scripts/integration.mjs",
+    "vscode:prepublish": "node esbuild.mjs --production",
+    "package": "vsce package --no-dependencies --out lima-desktop-vscode.vsix",
+    "prepackage": "node -e \"require('fs').copyFileSync('../LICENSE','LICENSE')\""
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/vscode": "~1.90.0",
+    "@vscode/test-electron": "^3.1.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3"
+  }
+}

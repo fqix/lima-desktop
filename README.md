@@ -35,6 +35,7 @@ The app keeps no VM state of its own. Everything goes through the `limactl` on y
 - **Disks and networks** – the equivalents of `limactl disk` and `limactl network`.
 - **Diagnostics** – `limactl info`, the sudoers check and cache pruning.
 - **English and Chinese** – follows the system language and can be switched from the sidebar.
+- **VS Code extension** – the instances and clusters in the VS Code activity bar: create, start, stop, edit, clone, rename and snapshot instances, start and stop clusters, open a shell, connect with Remote - SSH and open a terminal with a cluster's `KUBECONFIG`. See [`vscode-extension/`](vscode-extension/README.md).
 
 <p align="center">
   <img src="docs/images/kubernetes.png" alt="A Kubernetes cluster" width="410" />
@@ -181,6 +182,8 @@ wails3 build
 
 Pushing a tag such as `v0.2.0` runs the [release workflow](.github/workflows/release.yml). It takes the version from the tag, packages the app for macOS, Linux and Windows, and creates a draft release with the packages and their checksums. Check the packages, then publish the draft on GitHub. The workflow can also be started by hand from the Actions tab to try the packaging without creating a release.
 
+The VS Code extension is released separately, with tags such as `vscode-v0.1.0`; see [its README](vscode-extension/README.md#releasing).
+
 The version, bundle identifier and other metadata of the packages come from `build/config.yml`; the platform files under `build/` are generated from it with `wails3 task update:build-assets`.
 
 ### Project layout
@@ -195,6 +198,7 @@ The version, bundle identifier and other metadata of the packages come from `bui
 | `frontend/e2e/` | UI end-to-end tests and the fake `limactl` they run against |
 | `build/` | Wails build configuration, packaging files and the app icon |
 | `scripts/` | The install scripts |
+| `vscode-extension/` | The VS Code extension, a separate npm package |
 
 ## Testing
 
